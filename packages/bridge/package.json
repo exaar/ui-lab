@@ -1,0 +1,11 @@
+{
+  "name": "@uilab/bridge",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./bridge": "./src/bridge.ts",
+    "./protocol": "./src/protocol.ts"
+  }
+}

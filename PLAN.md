@@ -1,0 +1,179 @@
+# UI Lab — Plan
+
+**Status (2026-12-11):** M1–M3, M6, M7, M7.5, M8, M8.5 (Groups) and Ship are built; M6–M8 gates closed by the
+owner. M9 clean room: two fresh-agent runs on Windows passed (React+Vite+Tailwind 3, Next pages router + MDX) and
+the friend's test on his own Windows machine went well. Published 2026-12-11 as **UI Lab** (public repo, fresh history;
+the development history stays in a private archive). Left: a live macOS run. Next: the UI Lab redesign (#84, #110).
+
+## What it is
+
+A local "Claude Design for your real code". The user asks their agent to open a project in UI Lab; the lab boots
+the project's own dev server, shows its **live UI** (pages, dialogs, components) as frames on a canvas, the user clicks
+elements and leaves comments, the lab's agent edits the real source with a checkpoint per task, the frames update.
+Closing the tab stops the lab.
+
+Decision numbers are stable (code and docs cite them as `PLAN #N`); gaps are retired decisions, listed at the end.
+
+## Decisions
+
+### Product and audience
+
+| # | Decision |
+|---|----------|
+| 1 | Built for its owner first, designed to go open source. Separate project, own repo. |
+| 13 | Public repo, MIT, name **UI Lab** (CLI `uilab`). `main` is protected: changes land through pull requests that pass CI on Windows and macOS. |
+| 36 | Project-agnostic: anything specific to one project (ship scripts, frames, pages, fixtures) lives in that project's repo/`.uilab`, never in ui-lab. |
+| 39 | **Product form:** a standalone tool (CLI + local lab web app) plus a thin **agent kit** (skill + MCP server). Not an agent framework or plugin; works with any agent. |
+| 42 | **Platforms:** Windows + macOS; Linux best-effort. Process control, browser lookup and paths are cross-platform (`platform.ts`). |
+| 43 | **MVP audience:** the owner + a friend who each give the GitHub link to their own agent; it installs the lab and opens their own projects. Opening a project = "ask your agent". |
+| 44 | **Tests:** queue state machine, rounds, scope check, checkpoints/revert on a temp repo, runners with a fake agent, browser e2e; before every commit and in GitHub Actions on Windows + macOS. |
+| 45 | **Clean-room proof:** a fresh agent with no help installs the lab from the README and sets up an unfamiliar open-source project; then the friend; then publish. |
+| 55 | **No demo mode:** the lab runs only on a real project; `examples/basic` is the smallest one (tests + first try). |
+| 17 | **On-demand lifecycle:** started when asked, stops on command or after an idle timeout (30 min, no lab tab). No always-on service. |
+
+### Canvas and frames
+
+| # | Decision |
+|---|----------|
+| 2 | Source of truth = the **live code** of the target project. No detached mockups. |
+| 3 | Infinite **canvas** of frames + **tree** sidebar (pages → modules → components). |
+| 15 | Canvas = React Flow; each frame is an **iframe** at a real viewport size. Lab chrome = HeroUI + Tailwind; don't hand-roll what exists. |
+| 9 | Frames are **hybrid**: pages auto-discovered; dialog/sheet/component frames authored by the agent in `.uilab/`. |
+| 21 | Queue = collapsible dock on the canvas (Q); the comment card floats next to the selected element. |
+| 34 | **The canvas follows the app:** nav targets with no frame are added at runtime (`canvas.json` → `found`); in-page anchors and links the app can't serve are not pages. The agent keeps `.uilab` in sync with new pages/dialogs. |
+| 35 | A frame's app can't steal keyboard focus from the lab. |
+| 38 | Authored frames size to portalled content (an open modal/sheet). |
+| 56 | **A frame never fails silently:** Error chip, per-state errors, "N not recorded" with one-click Record. |
+| 20 | **Flows between screens:** navigating elements draw arrows to the frame they open; **Play mode** (P) uses the app inside a frame. |
+| 111 | **Flow mode, off by default** (F): off = no arrows, Play navigates inside the same frame; on = arrows, and a Play tap that opens another framed page moves the camera there (#20). Frames never overlap when the lab lays them out (open, Rescan, new frames), stale saved positions included; nothing is rearranged while the user drags. A `.uilab/` created by a failed first start is removed. |
+| 32 | **Rounds, never overwritten:** every agent pass over an item is its own round (request, model, log, summary, checks, checkpoint, before/after shots). |
+| 33 | **Versions of a screen:** frame header → Versions: every state the lab produced for that screen, newest first, compare with the round's own before. |
+
+### Data
+
+| # | Decision |
+|---|----------|
+| 10 | Frames run on fixtures by default, with a per-frame Live backend variant. |
+| 22 | Base = a one-time **recording of real GET responses**; the agent derives **named variants** (playing / paused / empty…). |
+| 23 | **Writes never reach the real backend**, in any mode: the lab answers with a plausible OK. "Live" only means fresh GETs. |
+| 24 | Recording takes quiet GETs only (never side-effecting reads); JSON fixtures committed, binary assets gitignored and re-fetched. |
+| 25 | **A frame = page + data variant**; the same page can sit on the canvas several times with different variants. |
+| 58 | **Reads that aren't GETs** are declared in `data.reads` and recorded/replayed like GETs; every other write stays stubbed. |
+| 71 | Variants for inlined data can be a build/start command + env, not only recorded fixtures. |
+
+### Agent and queue
+
+| # | Decision |
+|---|----------|
+| 5 | **Comment queue:** send one, a selection or all. |
+| 11 | Agent-agnostic core: the queue is exposed over a local HTTP API + MCP server. |
+| 12 | Lifecycle draft → sent → in progress → done → accepted / reopened, plus needs answer and failed. Items run **strictly one at a time**. |
+| 28 | **Needs answer:** on an ambiguous comment the agent asks; the user answers on the card, the same session continues. |
+| 29 | **Agent scope:** allowed paths in `.uilab/project.json`; anything outside is reverted and the task fails. No installs, builds or deploys by the agent. |
+| 30 | **Checkpoints:** one commit per task on the current branch, `uilab #N: …`, never pushed. Revert = `git revert`. |
+| 31 | Self-check per task: the project's checks, console errors from the frame, before/after screenshots (headless Edge/Chrome). |
+| 40 | **The agent lives inside the lab:** Send spawns the agent CLI headless and the lab drives the loop. |
+| 41 | **Runner per agent** behind one interface (`docs/agents.md`): Claude Code and Hermes now, others later. No agent name in core. |
+| 47 | **General comment:** an item with no element (whole project). The card thread is the conversation; no chat panel. |
+| 57 | **Rescan:** an agent task that maps the code as it is now into `.uilab` (only `.uilab`); the project menu marks a map that's behind. |
+| 59 | **Agent + model picker** on every Send and project task; the last choice is remembered. |
+| 60 | Claude Code runner: `claude -p --output-format stream-json`, prompt on stdin, auto permission mode + an allowlist; the lab's own rails unchanged. |
+| 61 | **Install:** `git clone` → `npm ci` → `npm link` → `uilab kit` → `uilab doctor`. An npm package only when published. |
+| 62 | **MCP server = stdio `uilab mcp`** on the official SDK, proxying the running lab and starting one when none runs. |
+| 63 | **Set up project:** an unmapped project opens at once with a banner; the Set up task (= Rescan on an empty `.uilab` + checks, notes, ship) runs only on the button. |
+| 18 | `.uilab/` lives in the target project: its map, frames and fixtures are committed; the queue, snapshots and logs are gitignored. |
+| 37 | **Ship button in every project:** without a ship command it sets one up (agent, proven with `--status`); the user ships. |
+
+### Any web project
+
+| # | Decision |
+|---|----------|
+| 8 | `uilab open <path>` boots the project's own dev server with the lab's plumbing; the project is modified only inside `.uilab/`. |
+| 64 | **Any web UI is in the MVP**, not only React+Vite / Next (the friend's project is a Python-built single-page dashboard). |
+| 65 | **Two adapter tiers:** rich built-in adapters (React+Vite, Next: source stamps, component frames, HMR) and one **universal proxy adapter**; for the latter the agent writes the config in `.uilab/project.json`, never code. |
+| 66 | No adapters generated as code at runtime; new frameworks get real, tested adapters in this repo post-MVP. |
+| 67 | **Desktop apps are out**, for good. |
+| 68 | **No git → «Init git»** on the user's consent; nothing leaves the machine. |
+| 69 | **Unstamped elements:** anchor = selector + text + HTML + screenshot; the bridge records the JS line that inserted the element where it can. |
+| 70 | **No HMR → rebuild + reload** after every round and on watched-file changes. |
+| 72 | Dependencies install only on the user's click. |
+| 73 | **State survives a reload:** URL, scroll and the click path are replayed; "state not restored" when they can't be. |
+
+### Groups (big repos)
+
+| # | Decision |
+|---|----------|
+| 74 | **Project = the whole repo, split into Groups** (one lab, one `.uilab`; each tool of a site, the public site…). |
+| 75 | A group = routes + the folders of its code; Set up / Rescan propose groups, the user renames, merges and moves screens. |
+| 76 | **Edit scope follows the group;** shared files allowed but flagged, with screenshots of the other groups' affected screens. |
+| 77 | **Open = focus on a group;** other groups' frames load only when visited. |
+| 78 | Runtime-found pages stay inside the reporting frame's group. |
+| 79 | **One frame per route template** with an instance switcher. |
+| 80 | Ship stays one per project; the button names the groups its commits touch. |
+| 81 | `data.prefix` can be a list; notes and checks exist per group on top of the project's. |
+| 82 | Unclaimed screens → group **Other**; Set up places screens by meaning first. |
+| 83 | General comments are scoped to the focused group, with a «This group / Whole project» switch. |
+| 84 | **Fewer than two groups → no group UI.** The lab's own interface gets a bigger redesign later, separate work. |
+| 85 | Components are listed per group; ones used by several groups go to **Shared**. |
+| 86 | **«All» view** shows every group's row, frames loading as they scroll into view. |
+
+### Visual editor
+
+The editor works; how it works for the user is redone in the UI Lab redesign (#110). Until then every edit is assumed
+to go through the agent; the direct write path stays as is.
+
+| # | Decision |
+|---|----------|
+| 49 | **Hybrid write path:** an edit that maps onto a literal at the stamped source is written directly (no agent); anything else goes to the agent as an exact spec. |
+| 50 | **Tokens first:** the project's own scale (Tailwind theme, CSS variables); arbitrary values as an escape hatch. |
+| 52 | **Instance vs component:** this usage by default, «All N» edits the component. |
+| 53 | **Manual edits are history too:** Apply → one queue item with a round, shots, checkpoint and Revert. |
+| 88 | The editor is for someone who **judges by eye**, not a designer: nothing in the main UI needs a CSS word. Out: free positioning, inserting elements (a comment to the agent). |
+| 89 | **Direct manipulation** in the frame: drag among siblings, resize, Delete, double-click text, palette swatches; all live. |
+| 90 | **Choices instead of knobs:** ready-made looks + a set of plain-word corrections. |
+| 91 | The CSS property panel survives only behind «Details (CSS)». |
+| 92 | No separate inspector: the element card holds the comment box and the edit actions. |
+| 93 | **Drawing on the screen** (arrow, pen, box, text) to mark changes. |
+| 94 | Edits stay pending and live until **Apply**. |
+| 95 | The looks are called **Options** («variant» = data variant, «Versions» = screen history). |
+| 96 | **Corrections:** palette swatches; Size, Space inside, Space between, Text weight, Corners; one click = one step on the project's scale. |
+| 97 | Options: Denser / Airier / Louder / Calmer at once; «Ask agent» adds 2–3 previews-only looks. |
+| 98 | **A drawing goes to the agent** (screenshot with marks + the elements each arrow touches + the comment); nothing written from it directly. |
+| 99 | **Three canvas modes:** Navigate, Comment/Edit (with the Draw toggle), Play. |
+| 100 | Drag only among siblings; moving into another block = an arrow in a drawing. |
+| 101 | «Details (CSS)» opens the old property panel on the right. |
+| 102 | «Applies to: This one · All N», the other instances outlined. |
+| 103 | **One card = one queue item:** only edits → Apply; edits + comment/drawing → Queue / Send, one commit. |
+| 104 | **Keys:** H (and Space) Navigate, C Comment/Edit, P Play, D Draw, F Flow, Q queue. The lab opens in Navigate. |
+| 105 | Pending edits pile up across elements; one Apply applies them all. |
+| 106 | Projects without source links: Apply always goes through the agent, and the card says so. |
+| 108 | The element card is the selection card, improved, never replaced. |
+| 109 | Edit actions sit under the DOM path, corrections folded under «Adjust», «Details (CSS)» at the bottom. |
+| 110 | **M8 closed on technical function;** the editor's UX is redone in the redesign, not before the MVP. |
+
+## Milestones
+
+- **M1 Shell · M2 Engine · M2.5 Data · M3 Queue + agent loop** — built (canvas, react-vite adapter, fixtures and
+  variants, rounds, checkpoints, versions).
+- **M6 Trust** — built: progressive frame loading, error chips, misses + Record, Live variant, tests + CI.
+- **M7 Any agent** — built: runners (Claude Code, Hermes), model picker, agent kit (skill + MCP), Set up, general
+  comments, `uilab doctor` / `kit`.
+- **M7.5 Any web project** — built: `adapter-web` (proxy, rebuild + reload, state replay, unstamped anchors), Init git,
+  install on click.
+- **M8 Editor** — built, closed (#110).
+- **M8.5 Groups** — built (`core/src/groups.ts`, group focus, scoped edits, Shared, «All»).
+- **Ship to live** — built (docs/ship.md).
+- **M9 Clean room** — in progress. Done: two fresh-agent runs on Windows (install from the README in ~1 min; open, Set
+  up and an element comment end to end on a Vite 5 + Tailwind 3 app and on a Next 13 + MDX blog; every lab bug found
+  was fixed), the friend's test on Windows, published. Left: a live macOS run.
+
+**Post-MVP:** the UI Lab redesign (#84, #110), Codex and other runners, phone access (open a frame on a phone, comment
+from it), more rich adapters (Vue, Svelte…, #66), free positioning / inserting elements, live render of old versions
+(#33).
+
+## Retired decisions
+
+4 → #65 (React+Vite only) · 6, 48 → #88 (editor scope) · 7 → post-MVP (phone) · 14, 16, 19, 46, 54 (v0 scope, shell
+prototype, build process, M6 priority, milestone order: done) · 26, 27 → #41, #59
+(Hermes-only runner, fixed model) · 51 → #91–92 (right-side inspector) · 87 (one site's migration: that project's
+business) · 107 → #110 (M8 gate).

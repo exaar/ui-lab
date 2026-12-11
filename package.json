@@ -1,0 +1,20 @@
+{
+  "name": "ui-lab",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "uilab": "packages/core/bin/uilab.mjs"
+  },
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck -w @uilab/lab-ui && tsc -p packages/core/tsconfig.json",
+    "test": "node --test packages/core/test/*.test.ts",
+    "uilab": "node packages/core/bin/uilab.mjs"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

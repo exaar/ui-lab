@@ -1,0 +1,12 @@
+{
+  "data": {
+    "prefix": "/api/"
+  },
+  "agent": {
+    "allow": [
+      "src/**",
+      ".uilab/**"
+    ],
+    "checks": []
+  }
+}

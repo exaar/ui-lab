@@ -1,0 +1,25 @@
+{
+  "pages": [
+    {
+      "id": "home",
+      "name": "Spending",
+      "route": "/",
+      "viewport": {
+        "w": 390,
+        "h": 700
+      }
+    },
+    {
+      "id": "details",
+      "name": "Details",
+      "route": "/",
+      "steps": [
+        "#open"
+      ],
+      "viewport": {
+        "w": 390,
+        "h": 700
+      }
+    }
+  ]
+}

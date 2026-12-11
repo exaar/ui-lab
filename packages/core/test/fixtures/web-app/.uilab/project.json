@@ -1,0 +1,14 @@
+{
+  "dev": {
+    "build": "node build.mjs {out} {variant}",
+    "static": ".uilab/build/{variant}",
+    "watch": [
+      "src/**",
+      "build.mjs"
+    ]
+  },
+  "data": {
+    "prefix": "/api/",
+    "default": "full"
+  }
+}

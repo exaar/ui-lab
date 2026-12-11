@@ -1,0 +1,19 @@
+{
+  "pages": [
+    {
+      "id": "home",
+      "name": "Home",
+      "route": "/#/",
+      "aliases": [
+        "/"
+      ],
+      "file": "src/App.tsx"
+    },
+    {
+      "id": "about",
+      "name": "About",
+      "route": "/#/about",
+      "file": "src/App.tsx"
+    }
+  ]
+}

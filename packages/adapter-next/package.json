@@ -1,0 +1,14 @@
+{
+  "name": "@uilab/adapter-next",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.29.13",
+    "magic-string": "^1.4.5"
+  }
+}

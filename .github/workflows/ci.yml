@@ -1,0 +1,23 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # The install path from the README: `uilab` on PATH via npm link, doctor runs (no agent CLI on the runner).
+      - run: npm link && { uilab doctor || true; } | tee doctor.txt && grep -q "✓ uilab on PATH" doctor.txt
+        shell: bash
