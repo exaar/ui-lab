@@ -3,6 +3,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import type { AuthoredFrameDef, FrameworkAdapter, PageDef, ProjectInfo, RunningProject } from "./adapter.ts";
 import { addFlow, readFlows } from "./project.ts";
 import { readDataConfig, withVariant, type createData } from "./data.ts";
@@ -12,6 +13,7 @@ import { createShip } from "./ship.ts";
 import { closeShots } from "./shots.ts";
 import { readTokens, type Tokens } from "./tokens.ts";
 import { codeVersion } from "./version.ts";
+import { labUi, type LabUi } from "./labui.ts";
 import { previewInit } from "./git.ts";
 import { OTHER, SHARED, fileOwnership, groupOfPage, groupOfRoute, hasGroups, isTemplate, matchesTemplate, mergeGroups, readGroups, renameGroup, routePath, type GroupDef } from "./groups.ts";
 
@@ -32,7 +34,6 @@ interface Canvas {
   focus?: string;
 }
 
-const LAB_UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../lab-ui");
 const PHONE = { w: 390, h: 844 };
 const GAP = 170;
 
@@ -189,6 +190,19 @@ export async function startLabServer(o: {
   let debounce: NodeJS.Timeout | undefined;
   let dataDebounce: NodeJS.Timeout | undefined;
   const dataChanged = new Set<string>();
+  /** Content of each fixture file as last seen (null: absent or a folder); first sight counts as known. */
+  const fixtureSeen = new Map<string, string | null>();
+  const fixtureHash = (f: string) => { try { return fs.statSync(f).isFile() ? createHash("sha1").update(fs.readFileSync(f)).digest("hex") : null; } catch { return null; } };
+  const fixtureChanged = (f: string) => {
+    const now = fixtureHash(f);
+    if (now === null && fs.existsSync(f)) return false; // a folder event: its files report themselves
+    const was = fixtureSeen.has(f) ? fixtureSeen.get(f) : undefined;
+    fixtureSeen.set(f, now);
+    return was === undefined ? true : was !== now;
+  };
+  // Known contents up front, so the first rewrite of an unchanged file is recognised too.
+  const seed = (d: string) => { let es: fs.Dirent[] = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory()) seed(p); else fixtureSeen.set(p, fixtureHash(p)); } };
+  seed(path.join(project.uilabDir, "fixtures"));
   fs.watch(project.uilabDir, { recursive: true }, (_e, f) => {
     const p = String(f ?? "").replace(/\\/g, "/");
     if (!p || /queue\.json|snapshots|flows\.json/.test(p)) return;
@@ -196,6 +210,8 @@ export async function startLabServer(o: {
       // Fixture edits (agent writing a variant): tell the lab which variant changed → it reloads those frames.
       const v = p.split("/")[1];
       if (!v || v.startsWith("_") || v.endsWith(".new") || data.state().recording) return;
+      // A rewrite with the same bytes (a tool re-saving every fixture) changes nothing: frames keep their state.
+      if (!fixtureChanged(path.join(project.uilabDir, p))) return;
       dataChanged.add(v);
       clearTimeout(dataDebounce);
       dataDebounce = setTimeout(() => { broadcast("data", { ...data.state(), changed: [...dataChanged] }); dataChanged.clear(); }, 250);
@@ -272,7 +288,7 @@ export async function startLabServer(o: {
   const json = (res: http.ServerResponse, code: number, data: unknown) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
 
   // eslint-disable-next-line prefer-const
-  let vite: any;
+  let ui: LabUi;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     if (url.pathname.startsWith("/api/")) {
@@ -547,11 +563,10 @@ export async function startLabServer(o: {
         return json(res, 500, { error: String(e) });
       }
     }
-    vite.middlewares(req, res);
+    ui.handle(req, res);
   });
-  // Lab UI via Vite in middleware mode; its HMR websocket shares this server (one port).
-  const { createServer } = await import("vite");
-  vite = await createServer({ root: LAB_UI, configFile: path.join(LAB_UI, "vite.config.ts"), server: { middlewareMode: true, ws: { server } }, appType: "spa", logLevel: "warn" });
+  // The lab UI: a built bundle (rebuilt at start when its sources changed), or from source with UILAB_DEV=1 (labui.ts).
+  ui = await labUi(server, o.log);
   await new Promise<void>((r, j) => { server.once("error", j); server.listen(o.port, "localhost", () => r()); });
   // Pages found by older labs that aren't pages (404 docs links, a feed file) leave the canvas once, in the background.
   void (async () => {
@@ -567,10 +582,11 @@ export async function startLabServer(o: {
     url: `http://localhost:${o.port}`,
     /** Data state changed (recording started/finished): frames must reload. */
     dataEvent: (reload: boolean) => broadcast("data", { ...data.state(), reload }),
-    /** The project rebuilt/restarted (no HMR): every frame reloads, keeping its state (PLAN #70, #73). */
-    reloadEvent: () => broadcast("reload", { at: Date.now() }),
+    /** The project rebuilt (no HMR, PLAN #70): after a change the frames are out of date (#118); after a (re)start
+     *  they load at once, keeping their state (#73). */
+    reloadEvent: (why: "boot" | "change" = "change") => broadcast("reload", { at: Date.now(), why }),
     appEvent: () => broadcast("app", run.app?.() ?? null),
-    async close() { for (const c of clients) c.end(); server.close(); await Promise.allSettled([vite.close(), closeShots()]); },
+    async close() { for (const c of clients) c.end(); server.close(); await Promise.allSettled([ui.close(), closeShots()]); },
   };
 }
 

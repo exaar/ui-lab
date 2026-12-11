@@ -25,7 +25,7 @@ loadSession().then(async (s) => {
     queue: (q) => useLab.getState().setQueue(q),
     agents: (a) => useLab.getState().setAgents(a),
     app: (a) => useLab.getState().setApp(a),
-    reload: () => useLab.getState().rebuilt(),
+    reload: (why) => (why === "boot" ? useLab.getState().refresh(useLab.getState().frames.map((f) => f.id)) : useLab.getState().rebuilt()),
     focus: (g) => useLab.getState().setFocus(g, true),
     groups: ({ groups, focus }) => useLab.getState().setGroups(groups, focus ?? null),
     ship: (s) => {

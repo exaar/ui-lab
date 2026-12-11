@@ -43,6 +43,9 @@ export function uilabPlugins(opts: { root: string; bridgeCode: string; middlewar
     configureServer(s: any) {
       server = s;
       // Frame data first: before Vite's own middlewares (and any proxy in the project's config).
+      // Frames get a process of their own (PLAN #133): the lab and its frames are one site (localhost), so the browser
+      // would run every frame app on the lab's thread; an origin-keyed agent cluster lets it isolate them.
+      s.middlewares.use((_req: any, res: any, next: any) => { res.setHeader("Origin-Agent-Cluster", "?1"); next(); });
       if (opts.middleware) s.middlewares.use(opts.middleware);
       s.middlewares.use(async (req: any, res: any, next: any) => {
         const url = new URL(req.url, "http://x");

@@ -124,7 +124,9 @@ npm run typecheck && npm test     # unit, queue loop with a scripted agent, brow
 Contributing: `main` is protected. Work on a branch, run `npm run typecheck && npm test`, open a pull request; it
 merges only when CI is green on Windows and macOS.
 
-- `packages/lab-ui`: the lab itself (React 19, HeroUI v3, Tailwind 4, React Flow)
+- `packages/lab-ui`: the lab itself (React 19, HeroUI v3, Tailwind 4, React Flow). The lab serves it built, and
+  builds it at start when its sources changed; `UILAB_DEV=1 uilab open …` serves it from source with hot reload
+  while you work on it.
 - `packages/core`: CLI, lab server, HTTP API, queue and agent runners, MCP server
 - `packages/adapter-react-vite`, `packages/adapter-next`, `packages/adapter-web`: how projects are started and linked to
   their source

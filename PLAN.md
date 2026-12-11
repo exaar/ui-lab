@@ -193,7 +193,11 @@ to go through the agent; the direct write path stays as is.
 - **M9 Clean room** — in progress. Done: two fresh-agent runs on Windows (install from the README in ~1 min; open, Set
   up and an element comment end to end on a Vite 5 + Tailwind 3 app and on a Next 13 + MDX blog; every lab bug found
   was fixed), the friend's test on Windows, published. Left: a live macOS run.
-- **M10 Redesign** — decided (#112–133). Next: speed PR → warm agent session → design system + new layout (#133).
+- **M10 Redesign** — decided (#112–133). Speed, part 1 built: per-frame store slices, no-op updates skipped, zoom
+  through CSS, pointer off frames while the camera moves, one message listener, the lab UI served built, frames out
+  of process, no silent reloads (fixtures compared by content; Vite's own full reloads held; «Code changed · Reload»;
+  frames touched by a finished task reload by themselves). Left in speed: freezing off-screen frames (#119). Then the
+  warm agent session, then the design system + new layout.
 
 **Post-MVP:** Codex and other runners, phone access (open a frame on a phone, comment
 from it), more rich adapters (Vue, Svelte…, #66), free positioning / inserting elements, live render of old versions

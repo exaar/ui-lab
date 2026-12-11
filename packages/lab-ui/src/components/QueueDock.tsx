@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Kbd, Spinner } from "@heroui/react";
 import { ListTodo } from "lucide-react";
 import { SENDABLE, useLab } from "../store";
+import { itemsShape } from "../frameIndex";
 import { QueuePanel } from "./QueuePanel";
 
 const spring = { type: "spring", stiffness: 420, damping: 38, mass: 0.9 } as const;
@@ -9,7 +10,7 @@ const spring = { type: "spring", stiffness: 420, damping: 38, mass: 0.9 } as con
 /** Queue as a canvas overlay, bottom-left: a status pill that expands into the full queue. */
 export function QueueDock() {
   const open = useLab((s) => s.queueOpen);
-  const items = useLab((s) => s.items);
+  const items = useLab((s) => itemsShape(s.items));
   const drafts = items.filter((i) => SENDABLE.includes(i.status) && i.status !== "failed").length;
   const failed = items.filter((i) => i.status === "failed").length;
   const queued = items.filter((i) => i.status === "sent").length;

@@ -11,6 +11,10 @@ body { overflow: hidden; -webkit-font-smoothing: antialiased; }
 .react-flow__attribution { background: transparent !important; opacity: .35; }
 .react-flow__attribution a { color: var(--muted) !important; }
 
+/* While the camera moves (pan, zoom, a frame dragged) the frames don't take the pointer: no hover traffic from
+   apps passing under the cursor, and a drag never ends up inside a frame (PLAN #133). */
+[data-camera-moving] .react-flow__node iframe { pointer-events: none !important; }
+
 @keyframes uilab-sweep { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
 .uilab-working-ring {
   background: linear-gradient(90deg, transparent 0%, var(--warning) 50%, transparent 100%);

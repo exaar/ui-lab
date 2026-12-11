@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Chip, Dropdown, Header, Label, ListBox, ScrollShadow, Separator, toast } from "@heroui/react";
 import { Box, Component, LayoutGrid, LayoutTemplate, Merge, MoreHorizontal, Pencil, Sparkles } from "lucide-react";
 import { useLab } from "../store";
+import { itemsShape } from "../frameIndex";
 import { api } from "../session";
 import { inGroup, sharedFor } from "../groupView";
 import { SHARED, type FrameDef, type FrameKind, type GroupInfo, type QueueItem } from "../types";
@@ -15,7 +16,7 @@ const ICON: Record<FrameKind, typeof Box> = { page: LayoutTemplate, module: Box,
 export const groupFail = (e: unknown) => toast.danger("Groups", { description: String((e as Error).message ?? e) });
 
 export function TreePanel() {
-  const items = useLab((s) => s.items);
+  const items = useLab((s) => itemsShape(s.items));
   const frames = useLab((s) => s.frames);
   const project = useLab((s) => s.session?.project);
   const groups = useLab((s) => s.groups);

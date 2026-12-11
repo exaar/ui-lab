@@ -49,6 +49,7 @@ export const reactVite: FrameworkAdapter = {
       server: { port: opts.port ?? 5180, strictPort: false, host: opts.host ?? "localhost", open: false },
     });
     await server.listen();
+    holdFullReloads(server, () => opts.onReload?.("change"));
     const url = (server.resolvedUrls?.local?.[0] ?? `http://localhost:${server.config.server.port}/`).replace(/\/$/, "");
     return {
       url,
@@ -86,6 +87,25 @@ export const reactVite: FrameworkAdapter = {
     return out;
   },
 };
+
+/** Vite's own full reloads (index.html or an env file changed, a dependency it re-optimised, a module Fast Refresh
+ *  can't swap) would reload every frame under the user (PLAN #118). They're held back here and reported instead: the
+ *  lab marks the frames out of date, and a frame that hasn't loaded or is broken reloads at once. Hot updates pass. */
+function holdFullReloads(server: any, held: () => void) {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const wrap = (ch: any) => {
+    if (!ch || typeof ch.send !== "function" || ch.__uilabHeld) return;
+    const send = ch.send.bind(ch);
+    ch.__uilabHeld = true;
+    ch.send = (p: any, ...rest: any[]) => {
+      if (p && typeof p === "object" && p.type === "full-reload") { clearTimeout(t); t = setTimeout(held, 100); return; }
+      return send(p, ...rest);
+    };
+  };
+  wrap(server.ws);
+  wrap(server.hot);
+  for (const e of Object.values(server.environments ?? {})) wrap((e as any)?.hot);
+}
 
 /** Static meta of a frame file: `export default { title, kind, source, viewport }` + named exports. */
 function readFrameMeta(code: string): { title?: string; kind?: string; source?: string; viewport?: { w: number; h: number }; states: string[] } {

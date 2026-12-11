@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, Spinner, Tooltip, toast } from "@heroui/react";
 import { ChevronDown, ChevronRight, PenLine, RotateCcw, Sparkles, Trash2, Type, Unlink } from "lucide-react";
 import { pickNow, useLab } from "../store";
+import { itemsShape } from "../frameIndex";
 import { isDomSrc, loadTokens, postToFrame, queueCall } from "../session";
 import type { Anchor, EditChange, ElementInfo, PendingEdit, QueueItem, Tokens } from "../types";
 import { canBetween, colorTo, correct, CORRECTIONS, instantLooks, isText, swatches, type Ctx, type Look } from "./editModel";
@@ -61,7 +62,7 @@ const previewLook = (edit: PendingEdit, look: Look | null) => {
 export function EditBlock({ sel, edit: pe }: { sel: Anchor; edit: PendingCtx }) {
   const { info, edit, tokens, vars } = pe;
   const scope = useLab((s) => s.editScope);
-  const items = useLab((s) => s.items);
+  const items = useLab((s) => itemsShape(s.items));
   const [adjust, setAdjust] = useState(false);
   const [looks, setLooks] = useState(false);
   const [ask, setAsk] = useState("");

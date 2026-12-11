@@ -50,7 +50,8 @@ export async function startProxy(o: ProxyOptions): Promise<{ url: string; close:
 
   /** Stream an HTML body with the bridge right after <head> (or first, without a head). */
   const writeHtml = (res: http.ServerResponse, status: number, headers: http.OutgoingHttpHeaders, src: NodeJS.ReadableStream | string) => {
-    const h = { ...headers };
+    // Own process for the frame (PLAN #133): same site as the lab, so only an origin-keyed cluster isolates it.
+    const h: http.OutgoingHttpHeaders = { ...headers, "origin-agent-cluster": "?1" };
     delete h["content-length"];
     dropCsp(h);
     res.writeHead(status, h);
