@@ -10,6 +10,7 @@ import { execFileSync, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page, type Frame } from "playwright-core";
 import { killTree, spawnTree } from "../src/platform.ts";
+import { boxIn, center, clickIn, frameAt } from "./inFrame.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const FIXTURE = path.join(REPO, "packages/core/test/fixtures/tw-app");
@@ -77,7 +78,7 @@ test("the lab opens in Navigate; Comment/Edit picks elements", async () => {
 });
 
 test("Adjust: Space inside + previews live, Apply writes the class into the JSX without an agent", async () => {
-  await frame().locator("h1").click();
+  await clickIn(page, "page-index", frame().locator("h1"));
   await waitFor("card", async () => await card().isVisible());
   await waitFor("edit actions", async () => await page.getByRole("button", { name: "Adjust" }).isVisible());
   await adjust();
@@ -95,8 +96,10 @@ test("Adjust: Space inside + previews live, Apply writes the class into the JSX 
 
 test("text in place: double-click, type, Enter, Apply", async () => {
   const h1 = frame().locator("h1");
-  await h1.click();
-  await h1.dblclick();
+  await clickIn(page, "page-index", h1);
+  const [x, y] = center(await boxIn(page, "page-index", h1));
+  await frameAt(page, "page-index", x, y);
+  await page.mouse.dblclick(x, y);
   await page.keyboard.type("Expenses");
   await page.keyboard.press("Enter");
   await waitFor("pending text edit", async () => (await lab$<number>(`window.__uilab.getState().edits.length`)) === 1);
@@ -107,7 +110,7 @@ test("text in place: double-click, type, Enter, Apply", async () => {
 });
 
 test("All N: a palette swatch recolours every card; the others are outlined", async () => {
-  await frame().locator("text=Rent").click();
+  await clickIn(page, "page-index", frame().locator("text=Rent"));
   await waitFor("card", async () => await page.getByRole("button", { name: "Adjust" }).isVisible());
   await adjust();
   await page.getByRole("radio", { name: /^All 2/ }).click();
@@ -122,7 +125,7 @@ test("All N: a palette swatch recolours every card; the others are outlined", as
 });
 
 test("Options: a ready-made look (Airier) on a block with children", async () => {
-  await frame().locator("nav").click({ position: { x: 200, y: 4 } });
+  await clickIn(page, "page-index", frame().locator("nav"), { x: 200, y: 4 });
   await waitFor("nav selected", async () => (await lab$<string>(`window.__uilab.getState().selection?.tag`)) === "nav");
   await waitFor("card", async () => await page.getByRole("button", { name: "Options" }).isVisible());
   await page.getByRole("button", { name: "Options" }).click();
@@ -134,7 +137,7 @@ test("Options: a ready-made look (Airier) on a block with children", async () =>
 });
 
 test("Remove: Delete hides it live, Apply takes it out of the JSX", async () => {
-  await frame().locator("text=Three").click();
+  await clickIn(page, "page-index", frame().locator("text=Three"));
   await waitFor("card", async () => await page.getByRole("button", { name: "Remove" }).isVisible());
   await page.getByRole("button", { name: "Remove" }).click();
   await waitFor("hidden", async () => (await frame().locator("text=Three").evaluate((e) => getComputedStyle(e).display)) === "none");
@@ -147,10 +150,9 @@ test("Remove: Delete hides it live, Apply takes it out of the JSX", async () => 
 test("Draw: an arrow on the screen goes to the queue with the comment, its ends named, the marks shot over the screen", async () => {
   await lab$(`window.__uilab.getState().select(null)`);
   await lab$(`window.__uilab.getState().setDrawing(true)`);
-  // Boxes of elements inside the frame come in page px already (offset and canvas zoom applied).
-  const h1 = (await frame().locator("h1").boundingBox())!, food = (await frame().locator("text=Food").boundingBox())!;
-  const at = (b: { x: number; y: number; width: number; height: number }) => [b.x + b.width / 2, b.y + b.height / 2] as const;
-  await page.mouse.move(...at(h1)); await page.mouse.down(); await page.mouse.move(...at(food), { steps: 6 }); await page.mouse.up();
+  // Elements' boxes on the lab page, through the canvas zoom (inFrame.ts).
+  const h1 = await boxIn(page, "page-index", frame().locator("h1")), food = await boxIn(page, "page-index", frame().locator("text=Food"));
+  await page.mouse.move(...center(h1)); await page.mouse.down(); await page.mouse.move(...center(food), { steps: 6 }); await page.mouse.up();
   await waitFor("arrow ends named", async () => !!(await lab$<any>(`window.__uilab.getState().marks["page-index"]?.[0]?.to`)));
   await lab$(`window.__uilab.getState().setDrawing(false)`);
   await waitFor("card for the drawing", async () => await card().isVisible());

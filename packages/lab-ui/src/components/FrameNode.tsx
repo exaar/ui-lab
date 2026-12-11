@@ -1,16 +1,18 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
-import { Handle, Position, useReactFlow, useStore, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
+import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
 import { Button, Chip, Dropdown, Header, Label, Popover, Separator, Spinner, Tooltip, toast } from "@heroui/react";
 import { Box, CircleAlert, CloudOff, Component, CopyPlus, Database, DatabaseZap, FolderInput, History, Layers, LayoutTemplate, Radio, RotateCw, Trash2, Undo2 } from "lucide-react";
 import { SHARED, type FrameDef, type Miss } from "../types";
-import { previewEdit, useLab } from "../store";
+import { expectDataReload, previewEdit, useLab } from "../store";
+import { pageRoutes, sliceOf } from "../frameIndex";
+import { onFrame } from "../frameBus";
 import { DrawLayer } from "./DrawLayer";
 import { sizeTo } from "./editModel";
 import { api, frameForRoute, postFlow, sameRoute } from "../session";
-import { isFromFrame, type ToFrame } from "@uilab/bridge/protocol";
+import type { FromFrame, ToFrame } from "@uilab/bridge/protocol";
 import { handleLabKey } from "../keys";
 import { queueFrame } from "../frameLoader";
-import { VersionsDialog, versionsOf } from "./VersionsDialog";
+import { VersionsDialog } from "./VersionsDialog";
 
 /** Report a page found at runtime once per lab session; the server adds it to the canvas (frames event). */
 const reported = new Set<string>();
@@ -43,16 +45,15 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
   // -1 from the bridge: a fixed overlay (modal, sheet) is open → the declared device viewport.
   const frameH = f.origin === "authored" && contentH ? (contentH < 0 ? f.viewport.h : Math.min(2400, Math.max(120, contentH))) : f.viewport.h;
   const devUrl = useLab((s) => s.session?.devUrl);
-  const learned = useLab((s) => s.learned);
-  const myLearned = useMemo(() => learned.filter((l) => l.from === f.id).map((l) => ({ src: l.src, to: l.to })), [learned, f.id]);
-  const hovering = useRef(false);
+  // Every subscription is this frame's own slice as a primitive: a store update re-renders only the frames it touches.
+  const learnedKey = useLab((s) => sliceOf(s, f.id).learned);
+  const myLearned = useMemo(() => JSON.parse(learnedKey) as { src: string; to: string }[], [learnedKey]);
   const rf = useReactFlow();
 
-  const items = useLab((s) => s.items);
   const mode = useLab((s) => (s.spacePan ? "pan" : s.mode));
-  const selection = useLab((s) => s.selection);
-  const hoverItemId = useLab((s) => s.hoverItemId);
   const tick = useLab((s) => s.reloadTick[f.id] ?? 0);
+  const softTick = useLab((s) => s.softTick[f.id] ?? 0);
+  const stale = useLab((s) => s.stale[f.id]?.reason ?? null);
   // Progressive boot (frameLoader): no src until it's this frame's turn; a placeholder until it has loaded.
   const [src, setSrc] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -85,18 +86,18 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
     return () => cancelAnimationFrame(r);
   }, [navHandles, navs, id, f.id, updateInternals]);
 
-  const frameItems = useMemo(() => items.filter((i) => i.anchor.frameId === f.id), [items, f.id]);
-  const working = frameItems.find((i) => i.status === "in_progress");
-  const openCount = frameItems.filter((i) => i.status !== "accepted").length;
-  const pins = useMemo(
-    () => frameItems.filter((i) => i.status !== "accepted").map((i) => ({ n: i.n, src: i.anchor.src, status: i.status })),
-    [frameItems],
-  );
-  const hoverSrc = useMemo(() => {
-    const it = items.find((i) => i.id === hoverItemId);
+  const pinsKey = useLab((s) => sliceOf(s, f.id).pins);
+  const pins = useMemo(() => JSON.parse(pinsKey) as { n: number; src: string; status: string }[], [pinsKey]);
+  const working = pins.find((i) => i.status === "in_progress");
+  const openCount = pins.length;
+  const versionCount = useLab((s) => sliceOf(s, f.id).versions);
+  const hoverSrc = useLab((s) => {
+    if (!s.hoverItemId) return null;
+    const it = s.items.find((i) => i.id === s.hoverItemId);
     return it && it.anchor.frameId === f.id ? it.anchor.src : null;
-  }, [items, hoverItemId, f.id]);
-  const selSrc = selection?.frameId === f.id ? selection.src : null;
+  });
+  const selSrc = useLab((s) => (s.selection?.frameId === f.id ? s.selection.src : null));
+  const isSelectedFrame = useLab((s) => s.selection?.frameId === f.id);
 
   const post = (m: ToFrame extends infer T ? (T extends ToFrame ? Omit<T, "uilab"> : never) : never) => ref.current?.contentWindow?.postMessage({ uilab: 1, ...m }, "*");
   useEffect(() => { if (ready) post({ type: "mode", mode }); }, [ready, mode]);
@@ -104,33 +105,36 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
   useEffect(() => { if (ready) post({ type: "selected", src: selSrc }); }, [ready, selSrc]);
   useEffect(() => { if (ready) post({ type: "highlight", src: hoverSrc }); }, [ready, hoverSrc]);
   useEffect(() => { if (ready) post({ type: "learned", items: myLearned }); }, [ready, myLearned]);
-  const frames = useLab((s) => s.frames);
+  const routesKey = useLab((s) => pageRoutes(s.frames));
   const flow = useLab((s) => s.showFlows);
-  const pin = useMemo(() => ({
-    // Flow mode off: the frame is an ordinary browser, a tap navigates in place (PLAN #111).
-    home: flow && f.kind === "page" ? f.route ?? null : null,
-    routes: frames.filter((x) => x.kind === "page" && x.id !== f.id).flatMap((x) => [x.route ?? "", ...(x.aliases ?? [])]).filter((x) => x.startsWith("/") || x.startsWith("#")),
-    names: frames.filter((x) => x.kind === "page").flatMap((x) => [x.route ?? "", ...(x.aliases ?? [])]).filter(Boolean),
-  }), [frames, f.id, f.kind, f.route, flow]);
+  const pin = useMemo(() => {
+    const pages = JSON.parse(routesKey) as [string, ...string[]][];
+    return {
+      // Flow mode off: the frame is an ordinary browser, a tap navigates in place (PLAN #111).
+      home: flow && f.kind === "page" ? f.route ?? null : null,
+      routes: pages.filter(([id]) => id !== f.id).flatMap(([, ...r]) => r).filter((x) => x.startsWith("/") || x.startsWith("#")),
+      names: pages.flatMap(([, ...r]) => r).filter(Boolean),
+    };
+  }, [routesKey, f.id, f.kind, f.route, flow]);
   useEffect(() => { if (ready) post({ type: "pin", ...pin }); }, [ready, pin]);
   // Once per load: the page's steps (pages.json), then whatever state a rebuild-reload kept.
   useEffect(() => { if (ready) post({ type: "steps", steps: f.steps ?? [] }); }, [ready]);
-  // The project rebuilt (no HMR): the frame reloads itself and restores its state; a frame that can't (no bridge
-  // answering) gets a fresh load instead.
-  const rebuildTick = useLab((s) => s.rebuildTick);
+  // Reload in place (a «Reload» on an out-of-date frame, a finished task, a recording): the frame reloads itself and
+  // restores its state; a frame that can't (no bridge answering) gets a fresh load instead.
   useEffect(() => {
-    if (!rebuildTick || !src) return;
+    if (!softTick || !src) return;
     const asked = Date.now();
     setErrors([]); setNotes([]);
     post({ type: "reload" });
     const t = setTimeout(() => { if (lastReady.current < asked) useLab.getState().reloadFrame(f.id); }, 6000);
     return () => clearTimeout(t);
-  }, [rebuildTick]);
+  }, [softTick]);
+
+  // Out of date while it hasn't loaded or is broken: nothing of the user's to lose, reload it now.
+  useEffect(() => { if (stale && (!loaded || errors.length)) useLab.getState().refresh([f.id]); }, [stale, loaded, errors.length]);
 
   useEffect(() => {
-    const onMsg = (e: MessageEvent) => {
-      if (e.source !== ref.current?.contentWindow || !isFromFrame(e.data)) return;
-      const m = e.data;
+    const onMsg = (m: FromFrame) => {
       if (m.type === "ready") {
         lastReady.current = Date.now(); setReady((r) => r + 1); if (m.url) setHere(m.url);
         // A reloaded frame lost its previews: send the pending ones again.
@@ -146,7 +150,6 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
       }
       else if (m.type === "size") setContentH(m.h);
       else if (m.type === "hover") {
-        hovering.current = true;
         useLab.getState().setCanvasHover(m.src ? { frameId: f.id, src: m.src } : null);
       } else if (m.type === "select") {
         useLab.getState().select({ frameId: f.id, src: m.src, label: m.label, tag: m.tag, domPath: m.domPath, text: m.text, host: m.host, html: m.html, site: m.site,
@@ -218,23 +221,16 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
         rf.setViewport({ zoom: z, x: px - (px - vp.x) * (z / vp.zoom), y: py - (py - vp.y) * (z / vp.zoom) });
       }
     };
-    // Pointer events in the lab document mean the pointer is outside every iframe:
-    // clear this frame's hover outline (iframes don't reliably get mouseleave).
-    const onMove = () => {
-      if (!hovering.current) return;
-      hovering.current = false;
+    // The pointer left the frame: clear its hover outline.
+    const onLeave = () => {
       ref.current?.contentWindow?.postMessage({ uilab: 1, type: "leave" }, "*");
       useLab.getState().setCanvasHover(null);
     };
-    addEventListener("message", onMsg);
-    addEventListener("pointermove", onMove, { passive: true });
-    return () => { removeEventListener("message", onMsg); removeEventListener("pointermove", onMove); };
+    return onFrame(f.id, () => ref.current?.contentWindow, onMsg, onLeave);
   }, [f.id, rf]);
 
-  const versionCount = useMemo(() => versionsOf(f, frames, items).length, [f, frames, items]);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const Icon = KIND_ICON[f.kind];
-  const isSelectedFrame = selection?.frameId === f.id;
   const away = f.kind === "page" && f.route && here && !sameRoute(here, f.instance ?? f.route);
 
   return (
@@ -353,6 +349,13 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
           </div>
         )}
         {mode === "pan" && <div className="absolute inset-0 cursor-grab active:cursor-grabbing" />}
+        {stale && loaded && (
+          // Its code or data changed and it hasn't reloaded (PLAN #118): the user decides when, nothing reloads under them.
+          <div className="nodrag absolute inset-x-0 bottom-0 flex items-center gap-2 border-t border-white/10 bg-black/85 px-3 py-2 text-[12px] text-white/80">
+            <span className="min-w-0 flex-1 truncate">{stale === "code" ? "Code changed" : "Data changed"}</span>
+            <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onPress={() => useLab.getState().refresh([f.id])}>Reload</Button>
+          </div>
+        )}
         <DrawLayer frameId={f.id} w={f.viewport.w} h={frameH} />
         {working && <div className="uilab-working-ring pointer-events-none absolute inset-x-0 top-0 h-[3px]" />}
       </div>
@@ -362,14 +365,15 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
 
 /** GETs this frame made that no fixture answers (PLAN M6): listed with a one-click record from the live backend. */
 function Misses({ f }: { f: FrameDef }) {
-  const data = useLab((s) => s.data);
-  const misses = useMemo(() => data?.misses?.filter((m) => m.frame === f.id) ?? [], [data, f.id]);
+  const live = useLab((s) => !!s.data?.live);
+  const missKey = useLab((s) => JSON.stringify(s.data?.misses?.filter((m) => m.frame === f.id) ?? []));
+  const misses = useMemo(() => JSON.parse(missKey) as Miss[], [missKey]);
   const [busy, setBusy] = useState<string | null>(null);
   if (!misses.length) return null;
   const label = (m: Miss) => `${m.method ? m.method + " " : ""}${m.path}${m.body ? " " + m.body : ""}`;
   const record = async (m: Miss) => {
     setBusy(label(m));
-    try { useLab.getState().setData(await api.recordOne(m)); toast.success("Recorded", { description: `${label(m)} — frames reload with it.` }); }
+    try { expectDataReload(); useLab.getState().setData(await api.recordOne(m)); toast.success("Recorded", { description: `${label(m)} — frames reload with it.` }); }
     catch (e) { toast.danger("Can't record", { description: String((e as Error).message ?? e) }); }
     setBusy(null);
   };
@@ -383,13 +387,13 @@ function Misses({ f }: { f: FrameDef }) {
           <Popover.Heading className="text-sm font-semibold">No data for these requests</Popover.Heading>
           <p className="mt-1 text-[11px] text-muted">
             The frame asked for them and got 404, so it may look broken.{" "}
-            {data?.live ? "Record each from the live backend (reads only, nothing is written)." : `No live backend in .uilab/project.json: add a fixture under .uilab/fixtures/${misses[0].variant}/ or ask the agent to.`}
+            {live ? "Record each from the live backend (reads only, nothing is written)." : `No live backend in .uilab/project.json: add a fixture under .uilab/fixtures/${misses[0].variant}/ or ask the agent to.`}
           </p>
           <ul className="mt-2 space-y-1">
             {misses.map((m) => (
               <li key={label(m) + m.variant} className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate font-mono text-[11px]" title={label(m)}>{label(m)}</span>
-                {data?.live && <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" isPending={busy === label(m)} onPress={() => void record(m)}>Record</Button>}
+                {live && <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" isPending={busy === label(m)} onPress={() => void record(m)}>Record</Button>}
               </li>
             ))}
           </ul>
@@ -521,12 +525,11 @@ function InstancePicker({ f }: { f: FrameDef }) {
   );
 }
 
-/** Keeps frame chrome at a constant on-screen size while the canvas zooms out (Figma-style). */
+/** Keeps frame chrome at a constant on-screen size while the canvas zooms out (Figma-style). Pure CSS: the canvas
+ *  writes the zoom into `--zoom` (Canvas.tsx), so zooming re-renders nothing. */
 function ScreenSized({ width, children }: { width: number; children: React.ReactNode }) {
-  const zoom = useStore((s) => s.transform[2]);
-  const k = zoom < 1 ? 1 / zoom : 1;
   return (
-    <div className="absolute bottom-full left-0 pb-1.5" style={{ width: width / k, transform: `scale(${k})`, transformOrigin: "left bottom" }}>
+    <div className="absolute bottom-full left-0 pb-1.5" style={{ width: `calc(${width}px * min(1, var(--zoom, 1)))`, transform: "scale(max(1, calc(1 / var(--zoom, 1))))", transformOrigin: "left bottom" }}>
       {children}
     </div>
   );

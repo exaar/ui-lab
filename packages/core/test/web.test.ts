@@ -11,6 +11,7 @@ import { execFileSync, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page, type Frame } from "playwright-core";
 import { killTree, spawnTree } from "../src/platform.ts";
+import { clickIn } from "./inFrame.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const FIXTURE = path.join(REPO, "packages/core/test/fixtures/web-app");
@@ -21,10 +22,16 @@ let dir = "", lab: ChildProcess, browser: Browser, page: Page, out = "";
 const waitFor = async (what: string, fn: () => Promise<boolean>, ms = 90_000) => {
   const t0 = Date.now();
   while (!(await fn().catch(() => false))) {
-    if (Date.now() - t0 > ms) throw new Error(`timed out: ${what}\n${out.slice(-2500)}`);
+    if (Date.now() - t0 > ms) throw new Error(`timed out: ${what}\n${await labState()}\n${out.slice(-2500)}`);
     await new Promise((r) => setTimeout(r, 250));
   }
 };
+/** What the lab and its frames were doing, for a timeout's message. */
+const labState = () => page?.evaluate(() => {
+  const s = (window as any).__uilab?.getState();
+  const fr = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-frame-id]")].map((i) => ({ id: i.dataset.frameId, box: i.getBoundingClientRect().toJSON(), w: i.offsetWidth, pe: getComputedStyle(i).pointerEvents }));
+  return JSON.stringify({ mode: s?.mode, stale: s?.stale, softTick: s?.softTick, selection: s?.selection, moving: document.documentElement.hasAttribute("data-camera-moving"), dialogs: document.querySelectorAll('[role="dialog"]').length, fr });
+}).catch((e) => "state: " + e);
 const get = async (p: string) => (await fetch(LAB + p)).json();
 const post = async (p: string, body: unknown = {}) => (await fetch(LAB + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
 const frame = (id: string) => page.frames().find((f) => f.name() === id);
@@ -82,7 +89,7 @@ test("frames render; a click on an unstamped element anchors it by selector and 
   await waitFor("home frame rendered", async () => (await frame("page-home")?.locator(".row").count()) === 3);
   // The lab opens in Navigate (PLAN #104): Comment/Edit picks elements.
   await page.evaluate(() => (window as any).__uilab.getState().setMode("inspect"));
-  await frame("page-home")!.locator(".row").nth(1).click();
+  await clickIn(page, "page-home", frame("page-home")!.locator(".row").nth(1));
   await waitFor("selection", async () => !!(await page.evaluate(() => (window as any).__uilab.getState().selection)));
   const sel = await page.evaluate(() => (window as any).__uilab.getState().selection);
   assert.match(sel.src, /^dom:#app > ul\.list > li\.row:nth-of-type\(2\)$/);
@@ -95,14 +102,20 @@ test("a page with steps opens its state after load", async () => {
   await waitFor("details sheet open", async () => (await frame("page-details")?.locator("#sheet.open").count()) === 1);
 });
 
-test("an edit rebuilds, the frames reload and keep what the user had open", async () => {
+test("an edit rebuilds; the frames say so, reload on «Reload» and keep what the user had open", async () => {
   const f = frame("page-home") as Frame;
   await page.evaluate(() => (window as any).__uilab.getState().setMode("interact"));
-  await f.locator("#open").click();
+  await clickIn(page, "page-home", f.locator("#open"));
   assert.equal(await f.locator("#sheet.open").count(), 1);
   const born = await f.evaluate(() => performance.timeOrigin);
   fs.appendFileSync(path.join(dir, "src/app.js"), `\ndocument.title = "Spending (edited)";\n`);
-  await waitFor("frame reloaded after the rebuild", async () => (await frame("page-home")!.evaluate(() => performance.timeOrigin)) !== born);
+  // Nothing reloads under the user (PLAN #118): the frame is marked out of date instead.
+  const home = page.locator('.react-flow__node[data-id="page-home"]');
+  await waitFor("«Code changed» on the frame", async () => (await home.getByText("Code changed").count()) === 1);
+  assert.equal(await frame("page-home")!.evaluate(() => performance.timeOrigin), born, "the frame didn't reload by itself");
+  await home.getByRole("button", { name: "Reload", exact: true }).click();
+  await waitFor("frame reloaded after «Reload»", async () => (await frame("page-home")!.evaluate(() => performance.timeOrigin)) !== born);
+  await waitFor("chip gone", async () => (await home.getByText("Code changed").count()) === 0);
   const g = frame("page-home")!;
   await waitFor("edit visible", async () => (await g.evaluate(() => document.title)) === "Spending (edited)");
   await waitFor("sheet restored", async () => (await g.locator("#sheet.open").count()) === 1);

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Chip, Popover, ScrollShadow, Spinner, toast } from "@heroui/react";
 import { Check, CircleAlert, ExternalLink, RefreshCw, Rocket, Square, X } from "lucide-react";
 import { pickNow, useLab } from "../store";
+import { itemsShape } from "../frameIndex";
 import { AgentPicker } from "./AgentPicker";
 import { api } from "../session";
 import type { ShipRunInfo, ShipStep } from "../types";
@@ -11,7 +12,7 @@ import { ago } from "./status";
 
 export function ShipButton() {
   const ship = useLab((s) => s.ship);
-  const items = useLab((s) => s.items);
+  const items = useLab((s) => itemsShape(s.items));
   const [open, setOpen] = useState(false);
   if (!ship) return null;
   if (!ship.configured) return <ShipSetup />;

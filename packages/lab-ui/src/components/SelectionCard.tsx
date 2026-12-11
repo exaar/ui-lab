@@ -3,6 +3,7 @@ import { useStore } from "@xyflow/react";
 import { Breadcrumbs, Button, Chip, TextArea, Tooltip, toast } from "@heroui/react";
 import { ArrowRight, Check, Copy, FileCode, PenLine, Send, Plus, Unlink, X } from "lucide-react";
 import { useLab } from "../store";
+import { itemsShape } from "../frameIndex";
 import { getFrame } from "../store";
 import { frameForRoute, isDomSrc, srcLoc } from "../session";
 import { EditBlock, usePendingEdit } from "./EditBlock";
@@ -18,7 +19,7 @@ export function SelectionCard() {
   const drawFrame = useLab((s) => (!s.selection && s.drawFrame && s.marks[s.drawFrame]?.length ? s.drawFrame : null));
   const sel: Anchor | null = picked ?? (drawFrame ? screenAnchor(drawFrame) : null);
   const rect = useLab((s) => s.selRect);
-  useStore((s) => s.transform); // re-place on pan/zoom
+  useStore((s) => (sel ? s.transform : null)); // re-place on pan/zoom, only while a card is shown
   const card = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -59,7 +60,7 @@ function screenAnchor(frameId: string): Anchor {
 }
 
 function Inspector({ sel }: { sel: Anchor }) {
-  const items = useLab((s) => s.items);
+  const items = useLab((s) => itemsShape(s.items));
   const mode = useLab((s) => s.mode);
   const [text, setText] = useState("");
   const screen = sel.src === "frame";

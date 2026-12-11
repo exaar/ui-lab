@@ -1,9 +1,10 @@
 import { Button, Chip, Dropdown, Kbd, Label, Spinner, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
-import { useReactFlow, useViewport } from "@xyflow/react";
+import { useReactFlow, useStore } from "@xyflow/react";
 import { toast } from "@heroui/react";
 import { Bot, Check, ChevronDown, Database, FlaskConical, ScanSearch, Hand, Maximize, MousePointer2, Minus, PenLine, Play, Plus, Undo2, Workflow } from "lucide-react";
 import type { CanvasMode } from "../types";
 import { pickNow, useLab } from "../store";
+import { itemsShape } from "../frameIndex";
 import { api } from "../session";
 import { ShipButton } from "./ShipButton";
 import { AppStatus } from "./AppStatus";
@@ -32,7 +33,7 @@ export async function applyAll() {
 
 export function TopBar() {
   const mode = useLab((s) => (s.spacePan ? "pan" : s.mode));
-  const items = useLab((s) => s.items);
+  const items = useLab((s) => itemsShape(s.items));
   const session = useLab((s) => s.session);
   const devPort = session?.devUrl?.match(/:(\d+)/)?.[1];
   const showFlows = useLab((s) => s.showFlows);
@@ -43,7 +44,6 @@ export function TopBar() {
   const map = useLab((s) => s.map);
   const stale = !map?.mappedAt || !!map.behind;
   const rf = useReactFlow();
-  const { zoom } = useViewport();
   const working = items.find((i) => i.status === "in_progress");
   const drawing = useLab((s) => s.drawing);
   const pending = useLab((s) => s.edits.length);
@@ -146,7 +146,7 @@ export function TopBar() {
 
       <div className="flex items-center">
         <Button isIconOnly size="sm" variant="ghost" aria-label="Zoom out" onPress={() => rf.zoomOut({ duration: 200 })}><Minus size={14} /></Button>
-        <span className="w-11 text-center font-mono text-xs text-muted">{Math.round(zoom * 100)}%</span>
+        <ZoomLabel />
         <Button isIconOnly size="sm" variant="ghost" aria-label="Zoom in" onPress={() => rf.zoomIn({ duration: 200 })}><Plus size={14} /></Button>
         <Tooltip delay={300}>
           <Button isIconOnly size="sm" variant="ghost" aria-label="Fit all" onPress={() => rf.fitView({ padding: 0.08, duration: 450 })}><Maximize size={14} /></Button>
@@ -178,4 +178,10 @@ export function TopBar() {
       </Chip>
     </header>
   );
+}
+
+/** The zoom readout on its own: only it re-renders while the camera zooms, rounded to whole percent. */
+function ZoomLabel() {
+  const pct = useStore((s) => Math.round(s.transform[2] * 100));
+  return <span className="w-11 text-center font-mono text-xs text-muted">{pct}%</span>;
 }

@@ -25,7 +25,8 @@ interface LabState {
   setFocus(group: string, fromServer?: boolean): void;
   /** Frame data: variants, recording state (PLAN #22–25). */
   data: DataState | null;
-  /** Server push: reloads frames whose data changed (all of them after a recording). */
+  /** Server push: frames whose data changed reload (after a recording or a record the user asked for) or are marked
+   *  out of date (a fixture file changed). */
   setData(d: DataState): void;
   /** Ship to live: the project's ship command, as watched by the lab server. */
   ship: ShipState | null;
@@ -45,9 +46,18 @@ interface LabState {
   setApp(a: AppState | null): void;
   /** false: the project isn't a git repository yet («Init git», PLAN #68). */
   git: boolean | undefined;
-  /** Bumped when the project rebuilt (no HMR): every frame reloads and restores its state (PLAN #70, #73). */
-  rebuildTick: number;
+  /** The project rebuilt (no HMR, PLAN #70): every frame is out of date (#118). */
   rebuilt(): void;
+  /** Frames whose code or data changed under them and that haven't reloaded yet (PLAN #118): they show
+   *  «Code changed · Reload». `during`: the agent task that was running when it happened — its frames reload by
+   *  themselves when that task ends. */
+  stale: Record<string, { reason: "code" | "data"; during: string | null }>;
+  markStale(ids: string[], reason: "code" | "data"): void;
+  /** Reload frames in place: the bridge reloads the page and restores its state (#73); a frame that doesn't answer
+   *  within a few seconds gets a fresh load. */
+  refresh(ids: string[]): void;
+  /** Bumped per frame by `refresh`. */
+  softTick: Record<string, number>;
   setQueue(q: QueueState): void;
   // ── Visual editor (PLAN #48–53)
   /** The selected element as its frame describes it (Edit mode). */
@@ -101,7 +111,7 @@ interface LabState {
   hoverItemId: string | null;
   checked: string[];
   filter: QueueFilter;
-  /** Bumped per frame on "HMR" to reload the iframe. */
+  /** Bumped per frame to load it from scratch (the header's reload, back from «Navigated away»). */
   reloadTick: Record<string, number>;
   focusFrameId: string | null;
   focusNonce: number;
@@ -150,6 +160,13 @@ interface LabState {
 
 export const SENDABLE: QueueStatus[] = ["draft", "reopened", "failed"];
 
+/** The last queue state taken, as sent: an identical one is skipped. */
+let lastQueue = "";
+const queueKey = (q: Pick<QueueState, "items" | "runner" | "map" | "git">) => JSON.stringify([q.items, q.runner, q.map ?? null, q.git ?? null]);
+/** When the user last asked for new frame data (Record): the fixture changes that follow reload at once. */
+let userDataAt = 0;
+export const expectDataReload = () => { userDataAt = Date.now(); };
+
 /** Run a queue call on the lab server and take its answer as the new queue state. */
 const remote = (p: string, body?: unknown, method?: string) =>
   queueCall(p, body, method).then((q) => { if (q?.items) useLab.getState().setQueue(q); return q; })
@@ -164,6 +181,7 @@ export const useLab = create<LabState>()(
       projectKey: null,
       setSession: (session) => {
         const key = session.project.root;
+        lastQueue = queueKey(session.queue);
         set({
           session,
           data: session.data ?? null,
@@ -176,10 +194,26 @@ export const useLab = create<LabState>()(
           ship: session.ship ?? null, agents: session.agents ?? null, app: session.app ?? null,
         });
       },
-      setFrames: (frames) => set({ frames }),
+      // The server always sends the whole list: keep the old object of every frame that didn't change, so only
+      // changed frames re-render (and nothing does when nothing changed).
+      setFrames: (frames) => {
+        const prev = new Map(get().frames.map((f) => [f.id, f]));
+        let same = frames.length === prev.size;
+        const next = frames.map((f) => {
+          const old = prev.get(f.id);
+          if (old && JSON.stringify(old) === JSON.stringify(f)) return old;
+          same = false;
+          return f;
+        });
+        if (!same || next.some((f, i) => f !== get().frames[i])) set({ frames: next });
+      },
       groups: [],
       focus: null,
-      setGroups: (groups, focus) => set((s) => ({ groups, focus: focus !== undefined ? focus : s.focus })),
+      setGroups: (groups, focus) => {
+        const s = get(), f = focus !== undefined ? focus : s.focus;
+        if (f === s.focus && JSON.stringify(groups) === JSON.stringify(s.groups)) return;
+        set({ groups, focus: f });
+      },
       setFocus: (focus, fromServer) => {
         if (get().focus === focus) return;
         set({ focus, selection: null, selRect: null });
@@ -198,10 +232,38 @@ export const useLab = create<LabState>()(
       app: null,
       setApp: (app) => set({ app }),
       git: undefined,
-      rebuildTick: 0,
-      rebuilt: () => set((s) => ({ rebuildTick: s.rebuildTick + 1 })),
-      setQueue: ({ items, runner, map, git }) => {
+      rebuilt: () => get().markStale(get().frames.map((f) => f.id), "code"),
+      stale: {},
+      markStale: (ids, reason) => {
+        if (!ids.length) return;
+        const during = get().items.find((i) => i.status === "in_progress")?.id ?? null;
+        set((s) => {
+          const stale = { ...s.stale };
+          // An earlier "code" wins over "data" (a code change says more); `during` follows the latest change.
+          for (const id of ids) stale[id] = { reason: stale[id]?.reason === "code" ? "code" : reason, during };
+          return { stale };
+        });
+      },
+      softTick: {},
+      refresh: (ids) => {
+        if (!ids.length) return;
+        set((s) => {
+          const stale = { ...s.stale }, softTick = { ...s.softTick };
+          for (const id of ids) { delete stale[id]; softTick[id] = (softTick[id] ?? 0) + 1; }
+          return { stale, softTick };
+        });
+      },
+      setQueue: (q) => {
+        // The same queue again (a log-less event, a reconnect): nothing to re-render.
+        const { items, runner, map, git } = q;
+        const json = queueKey(q);
+        if (json === lastQueue) return;
+        lastQueue = json;
+        const wasRunning = get().items.filter((i) => i.status === "in_progress").map((i) => i.id);
         set((s) => ({ items, runner, map: map ?? s.map, git: git ?? s.git, checked: s.checked.filter((id) => items.some((i) => i.id === id)) }));
+        // A task ended: the frames that went out of date while it ran reload by themselves (PLAN #118).
+        const ended = wasRunning.filter((id) => items.find((i) => i.id === id)?.status !== "in_progress");
+        if (ended.length) get().refresh(Object.entries(get().stale).filter(([, v]) => v.during && ended.includes(v.during)).map(([k]) => k));
         // An applied batch finished (or stopped): drop its previews, the frame shows the real code now.
         const { applied } = get();
         const over = applied.filter((a) => { const it = items.find((i) => i.id === a.itemId); return !it || !["draft", "sent", "in_progress"].includes(it.status); });
@@ -284,10 +346,12 @@ export const useLab = create<LabState>()(
           for (let cur = v, i = 0; cur && i < 8; cur = ext.get(cur), i++) if (cur === c) return true;
           return false;
         };
-        const hit = s.frames.filter((f) => f.dataMode === "fixtures" && (reload || changed?.some((c) => dependsOn(f.variant ?? data.default, c))));
-        const tick = { ...s.reloadTick };
-        for (const f of hit) tick[f.id] = (tick[f.id] ?? 0) + 1;
-        set({ data, reloadTick: tick });
+        const hit = s.frames.filter((f) => f.dataMode === "fixtures" && (reload || changed?.some((c) => dependsOn(f.variant ?? data.default, c)))).map((f) => f.id);
+        // The same data state again: keep the old object, nothing that reads it re-renders.
+        if (JSON.stringify(data) !== JSON.stringify(s.data)) set({ data });
+        // A recording the user started: its frames reload now. A fixture file changed under them: out of date (#118).
+        if (reload || Date.now() - userDataAt < 5000) s.refresh(hit);
+        else s.markStale(hit, "data");
       },
       items: [],
       // The lab opens in Navigate (PLAN #104).

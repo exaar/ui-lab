@@ -165,7 +165,7 @@ export const web: FrameworkAdapter = {
       if (d.start && !(await startServer())) return;
       if (!d.start) await stopServer();
       set({ state: "running", message: undefined });
-      opts.onReload?.();
+      opts.onReload?.("boot");
     };
 
     /** Files changed: rebuild / restart / reload, after a short quiet period. Gitignored files never count (build
@@ -191,7 +191,7 @@ export const web: FrameworkAdapter = {
           lastBuildEnd = Date.now();
           if (d.start && (d.restartOnChange || !server)) { if (!(await startServer())) return; }
           set({ state: "running", message: undefined });
-          opts.onReload?.();
+          opts.onReload?.("change");
         });
       }, 400);
     };

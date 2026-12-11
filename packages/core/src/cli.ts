@@ -52,7 +52,7 @@ async function boot(root: string, adapter: FrameworkAdapter) {
   let lab: Awaited<ReturnType<typeof startLabServer>> | undefined;
   const data = createData(project, log, (reload) => lab?.dataEvent(reload));
   const run = await adapter.start(project, { port: Number(opt("target-port", "5180")), log, middleware: data.middleware,
-    onReload: () => lab?.reloadEvent(), onApp: () => lab?.appEvent() });
+    onReload: (why) => lab?.reloadEvent(why), onApp: () => lab?.appEvent() });
   log(`target dev server ${run.url}`);
 
   let closing = false;

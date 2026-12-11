@@ -81,8 +81,9 @@ export interface FrameworkAdapter {
     port?: number; host?: string; log?: (s: string) => void;
     /** Connect-style middleware from core (frame data, #22–25). Mount it FIRST on the project's dev server. */
     middleware?: (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, next: () => void) => void;
-    /** The project rebuilt or restarted by itself: every frame must reload (no HMR). */
-    onReload?: () => void;
+    /** The project rebuilt (`change`: files changed, frames are out of date) or (re)started (`boot`: frames waiting
+     *  on it load now). No HMR. */
+    onReload?: (why: "boot" | "change") => void;
     /** app() changed. */
     onApp?: () => void;
   }): Promise<RunningProject>;

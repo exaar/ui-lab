@@ -1,5 +1,6 @@
-import { memo, useEffect, useMemo } from "react";
-import { Background, BackgroundVariant, MarkerType, MiniMap, ReactFlow, useNodesInitialized, useNodesState, useReactFlow, useStore, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { memo, useEffect, useMemo, useRef } from "react";
+import { Background, BackgroundVariant, MarkerType, MiniMap, ReactFlow, useNodesInitialized, useNodesState, useOnViewportChange, useReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { setCameraMoving } from "../frameBus";
 import { useLab } from "../store";
 import { frameForRoute } from "../session";
 import type { FrameDef } from "../types";
@@ -13,10 +14,9 @@ import { repump, setLazyLoading } from "../frameLoader";
 /** «All» view (PLAN #86): a group's name over its block; a click focuses that group. */
 type LabelNodeT = Node<{ name: string; count: number; group: string }, "label">;
 const GroupLabelNode = memo(function GroupLabelNode({ data }: NodeProps<LabelNodeT>) {
-  const zoom = useStore((s) => s.transform[2]);
-  const k = zoom < 1 ? 1 / zoom : 1;
+  // Screen-sized while zoomed out, through the canvas's --zoom (no re-render per zoom step).
   return (
-    <button className="nodrag flex items-baseline gap-2 whitespace-nowrap text-left text-foreground/90 hover:text-accent" style={{ transform: `scale(${Math.min(k, 6)})`, transformOrigin: "left bottom" }}
+    <button className="nodrag flex items-baseline gap-2 whitespace-nowrap text-left text-foreground/90 hover:text-accent" style={{ transform: "scale(min(6, max(1, calc(1 / var(--zoom, 1)))))", transformOrigin: "left bottom" }}
       onClick={() => useLab.getState().setFocus(data.group)}>
       <span className="text-[22px] font-semibold">{data.name}</span>
       <span className="text-[13px] text-muted">{data.count} {data.count === 1 ? "screen" : "screens"}</span>
@@ -57,17 +57,19 @@ function settle(nodes: AnyNode[]): AnyNode[] {
 }
 
 /** Flow edges: every navigating element → the frame whose route it opens. */
+const NO_EDGES: Edge[] = [];
 function useFlowEdges(nodes: AnyNode[], frames: FrameDef[]): Edge[] {
-  const edgeNavs = useLab((s) => s.edgeNavs);
-  const liveNavs = useLab((s) => s.navs);
+  // Flow mode off (the default): every input reads as null, so hovers and selections re-render nothing here.
   const show = useLab((s) => s.showFlows);
-  const hover = useLab((s) => s.canvasHover);
-  const sel = useLab((s) => s.selection);
-  const flash = useLab((s) => s.flowFlash);
-  const hoverFrame = useLab((s) => s.hoverFrameId);
+  const edgeNavs = useLab((s) => (s.showFlows ? s.edgeNavs : null));
+  const liveNavs = useLab((s) => (s.showFlows ? s.navs : null));
+  const hover = useLab((s) => (s.showFlows ? s.canvasHover : null));
+  const sel = useLab((s) => (s.showFlows ? s.selection : null));
+  const flash = useLab((s) => (s.showFlows ? s.flowFlash : null));
+  const hoverFrame = useLab((s) => (s.showFlows ? s.hoverFrameId : null));
 
   return useMemo(() => {
-    if (!show) return [];
+    if (!show || !edgeNavs || !liveNavs) return NO_EDGES;
     // Only navs whose handle is registered (edgeNavs) AND still rendered (navs): avoids React Flow 008
     // in the frame between a handle disappearing and edgeNavs catching up.
     const navs: Record<string, typeof liveNavs[string]> = {};
@@ -145,8 +147,10 @@ export function Canvas() {
         const old = prev.find((n): n is FrameNodeT => n.id === f.id && n.type === "frame");
         // A drag in progress keeps its spot; otherwise the frame goes where the layout says now (hand-placed or the
         // server's grid). Keeping old positions left frames on each other after a Rescan changed their sizes.
-        if (old?.dragging) return { ...old, data: { frame: f, off } };
+        if (old?.dragging) return old.data.frame === f ? old : { ...old, data: { frame: f, off } };
         const next = toNode(f, saved, off);
+        // Nothing changed for this frame: the same node object, so React Flow doesn't re-render it.
+        if (old && old.data.frame === f && old.data.off?.x === off.x && old.data.off?.y === off.y && old.position.x === next.position.x && old.position.y === next.position.y) return old;
         return old ? { ...old, position: next.position, data: next.data } : next;
       }),
     ]));
@@ -173,14 +177,28 @@ export function Canvas() {
     if (focusNonce && id) rf.fitView({ nodes: [{ id }], padding: 0.12, duration: 450, maxZoom: 1.25 });
   }, [focusNonce, rf]);
 
+  // The zoom goes into a CSS variable (frame headers stay screen-sized through it) and the camera's motion into a
+  // flag, both outside React: panning and zooming re-render no component (PLAN #133).
+  const box = useRef<HTMLDivElement>(null);
+  const settleT = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => { box.current?.style.setProperty("--zoom", String(rf.getViewport().zoom)); }, [rf]);
+  useOnViewportChange({
+    onStart: () => { clearTimeout(settleT.current); setCameraMoving(true); },
+    onChange: (v) => box.current?.style.setProperty("--zoom", String(v.zoom)),
+    // A short tail: wheel panning sends start/end per tick.
+    onEnd: (v) => { box.current?.style.setProperty("--zoom", String(v.zoom)); clearTimeout(settleT.current); settleT.current = setTimeout(() => setCameraMoving(false), 150); },
+  });
+
   return (
-    <div className="relative size-full">
+    <div ref={box} className="relative size-full">
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
+        onNodeDragStart={() => setCameraMoving(true)}
         onNodeDragStop={(_, n) => {
+          setCameraMoving(false);
           if (n.type !== "frame") return;
           const off = (n as FrameNodeT).data.off ?? { x: 0, y: 0 };
           const saved = savedLayout();

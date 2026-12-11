@@ -17,13 +17,13 @@ export function postFlow(f: LearnedFlow) {
 }
 
 /** Server push: frames added/changed in .uilab, flows learned elsewhere. Keeps the lab "open" for idle shutdown. */
-export function subscribe(on: { frames(f: FrameDef[]): void; flows(f: LearnedFlow[]): void; data(d: DataState): void; queue(q: QueueState): void; ship(s: ShipState): void; agents(a: AgentsState): void; app(a: AppState | null): void; reload(): void;
+export function subscribe(on: { frames(f: FrameDef[]): void; flows(f: LearnedFlow[]): void; data(d: DataState): void; queue(q: QueueState): void; ship(s: ShipState): void; agents(a: AgentsState): void; app(a: AppState | null): void; reload(why: "boot" | "change"): void;
   focus(g: string): void; groups(g: { groups: GroupInfo[]; focus?: string }): void }) {
   const es = new EventSource("/api/events");
   es.addEventListener("focus", (e) => on.focus(JSON.parse((e as MessageEvent).data).focus));
   es.addEventListener("groups", (e) => on.groups(JSON.parse((e as MessageEvent).data)));
   es.addEventListener("app", (e) => on.app(JSON.parse((e as MessageEvent).data)));
-  es.addEventListener("reload", () => on.reload());
+  es.addEventListener("reload", (e) => on.reload(JSON.parse((e as MessageEvent).data).why ?? "change"));
   es.addEventListener("agents", (e) => on.agents(JSON.parse((e as MessageEvent).data)));
   es.addEventListener("ship", (e) => on.ship(JSON.parse((e as MessageEvent).data)));
   es.addEventListener("queue", (e) => on.queue(JSON.parse((e as MessageEvent).data)));
