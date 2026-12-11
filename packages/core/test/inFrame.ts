@@ -38,5 +38,14 @@ export async function clickIn(page: Page, frameId: string, el: Locator, at?: { x
   const k = b.width / Math.max(1, (await el.evaluate((e) => e.getBoundingClientRect().width)));
   const [x, y] = at ? [b.x + at.x * k, b.y + at.y * k] : center(b);
   await frameAt(page, frameId, x, y);
+  // In Comment/Edit the frame must have taken the mode (a message to another process, a moment after the lab
+  // switched): before that its bridge ignores the click. It shows by the crosshair cursor.
+  if ((await page.evaluate(() => (window as any).__uilab?.getState().mode)) === "inspect") {
+    const t0 = Date.now();
+    while (!(await el.evaluate((e) => getComputedStyle(e.ownerDocument.documentElement).cursor === "crosshair"))) {
+      if (Date.now() - t0 > 10_000) throw new Error(`frame ${frameId} never switched to Comment/Edit`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
   await page.mouse.click(x, y);
 }
