@@ -22,10 +22,16 @@ let dir = "", lab: ChildProcess, browser: Browser, page: Page, out = "";
 const waitFor = async (what: string, fn: () => Promise<boolean>, ms = 90_000) => {
   const t0 = Date.now();
   while (!(await fn().catch(() => false))) {
-    if (Date.now() - t0 > ms) throw new Error(`timed out: ${what}\n${out.slice(-2500)}`);
+    if (Date.now() - t0 > ms) throw new Error(`timed out: ${what}\n${await labState()}\n${out.slice(-2500)}`);
     await new Promise((r) => setTimeout(r, 250));
   }
 };
+/** What the lab and its frames were doing, for a timeout's message. */
+const labState = () => page?.evaluate(() => {
+  const s = (window as any).__uilab?.getState();
+  const fr = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-frame-id]")].map((i) => ({ id: i.dataset.frameId, box: i.getBoundingClientRect().toJSON(), w: i.offsetWidth, pe: getComputedStyle(i).pointerEvents }));
+  return JSON.stringify({ mode: s?.mode, stale: s?.stale, softTick: s?.softTick, selection: s?.selection, moving: document.documentElement.hasAttribute("data-camera-moving"), dialogs: document.querySelectorAll('[role="dialog"]').length, fr });
+}).catch((e) => "state: " + e);
 const get = async (p: string) => (await fetch(LAB + p)).json();
 const post = async (p: string, body: unknown = {}) => (await fetch(LAB + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
 const frame = (id: string) => page.frames().find((f) => f.name() === id);

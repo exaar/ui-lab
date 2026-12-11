@@ -34,7 +34,15 @@ export async function frameAt(page: Page, frameId: string, x: number, y: number,
 
 /** Click the element in its frame; `at`: a point inside it in element px (like Playwright's `position`). */
 export async function clickIn(page: Page, frameId: string, el: Locator, at?: { x: number; y: number }) {
-  const b = await boxIn(page, frameId, el);
+  // The camera may still be flying (fitView on load, a frame list jump): wait until the box holds still.
+  let b = await boxIn(page, frameId, el);
+  for (let t0 = Date.now(); Date.now() - t0 < 10_000;) {
+    await new Promise((r) => setTimeout(r, 150));
+    const n = await boxIn(page, frameId, el);
+    const still = Math.abs(n.x - b.x) < 0.5 && Math.abs(n.y - b.y) < 0.5 && Math.abs(n.width - b.width) < 0.5;
+    b = n;
+    if (still && !(await page.evaluate(() => document.documentElement.hasAttribute("data-camera-moving")))) break;
+  }
   const k = b.width / Math.max(1, (await el.evaluate((e) => e.getBoundingClientRect().width)));
   const [x, y] = at ? [b.x + at.x * k, b.y + at.y * k] : center(b);
   await frameAt(page, frameId, x, y);
