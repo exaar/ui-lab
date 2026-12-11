@@ -40,7 +40,7 @@ Decision numbers are stable (code and docs cite them as `PLAN #N`); gaps are ret
 | 15 | Canvas = React Flow; each frame is an **iframe** at a real viewport size. Lab chrome = HeroUI + Tailwind; don't hand-roll what exists. |
 | 9 | Frames are **hybrid**: pages auto-discovered; dialog/sheet/component frames authored by the agent in `.uilab/`. |
 | 21 | Queue = collapsible dock on the canvas (Q); the comment card floats next to the selected element. |
-| 34 | **The canvas follows the app:** nav targets with no frame are added at runtime (`canvas.json` → `found`); in-page anchors and links the app can't serve are not pages. The agent keeps `.uilab` in sync with new pages/dialogs. |
+| 34 | **The canvas follows the app:** nav targets with no frame are ~~added at runtime~~ remembered at runtime (#138; `canvas.json` → `seen`, older `found` frames stay); in-page anchors and links the app can't serve are not pages. The agent keeps `.uilab` in sync with new pages/dialogs. |
 | 35 | A frame's app can't steal keyboard focus from the lab. |
 | 38 | Authored frames size to portalled content (an open modal/sheet). |
 | 56 | **A frame never fails silently:** Error chip, per-state errors, "N not recorded" with one-click Record. |
@@ -179,8 +179,9 @@ to go through the agent; the direct write path stays as is.
 | 133 | **Build order, one PR each, the owner checks between:** 1) speed (narrow subscriptions, zoom through CSS, heavy work paused while the camera moves, built lab UI instead of a dev server, «Code changed» instead of silent reloads, frames in their own process); 2) warm agent session; 3) design system with both themes + the new layout. |
 | 134 | **«Start» replaces the first Set up** (supersedes #63 for a new project): the lab scans the repo itself first (React+Vite / Next apps in any subfolder, not only the root, their ports, a server of the user's already on it); the agent says in one line what it is about to do, saves a run recipe in `.uilab/project.json` (prepare, install with inputs/outputs, servers with port), and the lab, not the agent, installs (skipped when the inputs didn't change), starts, waits until ready and puts one frame on the canvas; next open = the recipe, no agent. Target: about 3–4 minutes. Mapping screens and recording data become next-task cards (#135), not a gate. |
 | 135 | **Next-task cards:** every agent task ends with 2–3 cards in the agent window: a title of about four words as the user would ask, one quieter line (what and where), a real clip of the element; a click queues it as a task. |
-| 136 | **One question only when it isn't obvious** (several apps, no dev script, an unusual start, a busy port): options are real ways to run it, the agent's pick first, each saying what runs and what the frame will show (e.g. sample data / as is / live). A failed start keeps step, command, reason and output tail; the repair finds the cause, proposes, and asks before changing how the project installs or runs. Sample data stays in `.uilab/fixtures`, never in the project's code. |
+| 136 | **One question only when it isn't obvious** (several apps, no dev script, an unusual start, a busy port): options are real ways to run it, the agent's pick first, each saying what runs and what the frame will show. ~~(e.g. sample data / as is / live)~~ → #138. A failed start keeps step, command, reason and output tail; the repair finds the cause, proposes, and asks before changing how the project installs or runs. Sample data stays in `.uilab/fixtures`, never in the project's code. |
 | 137 | Build order after speed (#133 1): **Start + next-task cards** (#134–136), then the warm agent session, then the design system + new layout. |
+| 138 | **Open like Onlook, minus the approvals** (owner's clean-run check): Start never asks where the data comes from: it writes sample fixtures itself for every screen and what opens from it (cards, dialogs, search); it asks only when nothing can be shown without the user (a login, a secret). Next-task cards are UI changes the agent recommends plus «Show every screen»; never data chores (fixtures, variants), which belong to the task at hand. Every task asks only when the answer changes what gets built, otherwise does the obvious thing and says what it assumed. A screen reached inside a frame (tab, link, Play) never spawns a frame by itself: the frame navigates, the lab remembers the route for the map task. |
 
 ## Milestones
 
@@ -197,7 +198,7 @@ to go through the agent; the direct write path stays as is.
 - **M9 Clean room** — in progress. Done: two fresh-agent runs on Windows (install from the README in ~1 min; open, Set
   up and an element comment end to end on a Vite 5 + Tailwind 3 app and on a Next 13 + MDX blog; every lab bug found
   was fixed), the friend's test on Windows, published. Left: a live macOS run.
-- **M10 Redesign** — decided (#112–137). Speed, part 1 built: per-frame store slices, no-op updates skipped, zoom
+- **M10 Redesign** — decided (#112–138). Speed, part 1 built: per-frame store slices, no-op updates skipped, zoom
   through CSS, pointer off frames while the camera moves, one message listener, the lab UI served built, frames out
   of process, no silent reloads (fixtures compared by content; Vite's own full reloads held; «Code changed · Reload»;
   frames touched by a finished task reload by themselves). Start + next-task cards built (#134–136: apps in subfolders

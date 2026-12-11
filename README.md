@@ -39,7 +39,7 @@ Then **start a new agent session** (agents load new tools at start).
    with your app's pages on the canvas.
 2. The first time on a project the lab's agent **starts** it by itself: it says what it's about to do, gets the app
    showing (an app in a subfolder, like `web/` or `remote/ui/`, is found on its own), and when the app's data comes from
-   a server it asks one question: sample data, as it is, or live. A few minutes. A fresh clone without its dependencies
+   a server it fills the screens with sample data by itself. No approvals along the way. A few minutes. A fresh clone without its dependencies
    shows **Install** in the top bar first.
 3. The finished Start leaves 2–3 **next** cards, e.g. *Show every screen*, which maps every screen, dialog and
    component into the project's `.uilab/` folder. Click one to queue it.

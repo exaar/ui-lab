@@ -1,6 +1,6 @@
 // Groups in the lab, end to end (PLAN #74–87), on a copy of examples/basic split into two groups (Home, About): the
 // canvas shows the group in focus only, the sidebar switches it (and the server remembers it), «All» stacks both with
-// labels, a component both use is Shared, a screen moves to another group, and runtime-found pages stay in their group.
+// labels, a component both use is Shared, a screen moves to another group, and screens reached at runtime are only remembered.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -89,7 +89,7 @@ test("All: every group stacked with its label; an open lab follows focus changes
   await waitFor("tab followed", async () => JSON.stringify(await iframes()) === JSON.stringify(["frame-greeting", "page-about"]));
 });
 
-test("a screen moves to another group; found pages stay inside their group", async () => {
+test("a screen moves to another group; screens reached at runtime are remembered, not framed", async () => {
   const frames = await post("/api/groups/move", { frame: "page-about", group: "home" });
   assert.equal(frames.find((f: any) => f.id === "page-about").group, "home");
   assert.deepEqual(canvas().groupOf, { about: "home" });
@@ -100,9 +100,10 @@ test("a screen moves to another group; found pages stay inside their group", asy
   assert.equal((await get("/api/frames")).length, n0, "a route of another group is not pulled in");
   await post("/api/pages/found", { to: "/#intro", from: "page-about" });
   assert.equal((await get("/api/frames")).length, n0, "an anchor inside a known page is not a page (clean room: Nextra headings)");
-  const after = await post("/api/pages/found", { to: "/#/about/team", from: "page-about" });
-  const found = after.find((f: any) => f.route === "/#/about/team");
-  assert.equal(found?.group, "about");
+  // One under About's routes is remembered for the map task, but never becomes a frame by itself (PLAN #138).
+  await post("/api/pages/found", { to: "/#/about/team", from: "page-about" });
+  assert.equal((await get("/api/frames")).length, n0, "a screen reached in a frame doesn't spawn a frame");
+  assert.deepEqual(canvas().seen?.map((x: any) => x.route), ["/#/about/team"]);
 });
 
 test("rename and merge from the API", async () => {

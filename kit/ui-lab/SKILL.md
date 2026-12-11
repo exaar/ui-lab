@@ -31,8 +31,8 @@ its agent (docs/editor.md).
 ## First time on a project: Start
 
 `needsSetup: true` in `open_project` / `lab_status` means the lab has never seen this project. Its agent **starts** it by
-itself (a few minutes): gets the app showing and looking real, and may ask one question with choices (where the data
-comes from) — relay it with its choices and `answer` with the user's pick. A fresh clone shows «Install» in the lab's
+itself (a few minutes): gets the app showing and looking real with sample data, without approvals. It asks only when
+nothing can be shown without the user (e.g. a login) — relay it with its choices and `answer` with the user's pick. A fresh clone shows «Install» in the lab's
 top bar first (never install for the user). Start ends with next-task cards in the lab; the full map of every screen,
 dialog and API call (`set_up_project`, 15–30 min on a big app) is usually one of them.
 Later, when the code changed outside the lab, `rescan_project` (or Project menu → Rescan) does the same for what changed.

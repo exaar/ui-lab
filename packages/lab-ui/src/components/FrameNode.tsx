@@ -14,7 +14,7 @@ import { handleLabKey } from "../keys";
 import { queueFrame } from "../frameLoader";
 import { VersionsDialog } from "./VersionsDialog";
 
-/** Report a page found at runtime once per lab session; the server adds it to the canvas (frames event). */
+/** Report a screen reached at runtime once per lab session; the server remembers it for the map task, no frame (PLAN #138). */
 const reported = new Set<string>();
 /** `from`: the reporting frame — with groups a found page only joins that frame's own group (PLAN #78). */
 function foundPage(to: string, name: string | undefined, from: FrameDef) {
@@ -185,7 +185,7 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
         if (useLab.getState().selection?.frameId === f.id) useLab.getState().setSelRect(m.rect);
       } else if (m.type === "navs") {
         useLab.getState().setNavs(f.id, m.navs);
-        // Nav targets without a page frame are pages the lab doesn't know yet (a tab added since): add them.
+        // Nav targets without a page frame are screens the lab doesn't know yet (a tab added since): remembered, not framed.
         for (const n of m.navs) if (!frameForRoute(n.to, useLab.getState().frames)) foundPage(n.to, n.text, f);
       }
       else if (m.type === "navigate") {
