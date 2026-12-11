@@ -37,11 +37,12 @@ Then **start a new agent session** (agents load new tools at start).
 
 1. In the new agent session say: *"open ~/code/my-app in UI Lab"*. A browser tab opens at http://localhost:4870
    with your app's pages on the canvas.
-2. The first time on a project, a banner says **"This project isn't set up in UI Lab yet"**. Press **Set up project**
-   (or ask your agent to). The lab's agent reads the code and maps every screen, dialog and component, the data they
-   show and how the project is checked. A small app takes 1–3 minutes, a big one up to half an hour. The result is the
-   project's `.uilab/` folder, committed as `uilab #1`.
-3. Done: every screen of the app is on the canvas, live (the real app running, not pictures).
+2. The first time on a project the lab's agent **starts** it by itself: it says what it's about to do, gets the app
+   showing (an app in a subfolder, like `web/` or `remote/ui/`, is found on its own), and when the app's data comes from
+   a server it asks one question: sample data, as it is, or live. A few minutes. A fresh clone without its dependencies
+   shows **Install** in the top bar first.
+3. The finished Start leaves 2–3 **next** cards, e.g. *Show every screen*, which maps every screen, dialog and
+   component into the project's `.uilab/` folder. Click one to queue it.
 
 No agent at hand? `uilab open <project-path>` does the same from a terminal.
 

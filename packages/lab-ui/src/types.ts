@@ -53,7 +53,7 @@ export interface DataState {
 }
 
 export interface Session {
-  project: { name: string; root: string; adapter: string };
+  project: { name: string; root: string; adapter: string; /** The web app's folder in the repo, e.g. "remote/ui" (PLAN #134). */ app?: string };
   /** Project dev server (with the uilab plugin). */
   devUrl: string;
   frames: FrameDef[];
@@ -145,6 +145,10 @@ export interface QueueItem {
   agentSummary?: string;
   note?: string;
   question?: string;
+  /** Answers to pick from (PLAN #136), the agent's pick first. */
+  choices?: { label: string; description?: string }[];
+  /** What the agent would do next (PLAN #135); a click queues one. */
+  next?: NextTask[];
   answer?: string;
   error?: string;
   revertedBy?: string;
@@ -158,7 +162,7 @@ export interface QueueItem {
   /** Finished earlier rounds, oldest first (never overwritten). */
   rounds?: Round[];
   /** Project-level task without an element: first set-up / rescan of the project's map / write the ship command. */
-  kind?: "setup" | "rescan" | "ship-setup" | "options";
+  kind?: "start" | "setup" | "rescan" | "ship-setup" | "options";
   /** «Ask agent» for Options (PLAN #97): the looks the agent proposed. */
   options?: { name: string; why?: string; changes: { label: string; css: Record<string, string>; tw?: string }[] }[];
   /** The user's comment that came with editor edits / a drawing. */
@@ -169,6 +173,7 @@ export interface QueueItem {
   /** Other groups the change of shared files touched, with their screens after it (#76). */
   affects?: Affect[];
 }
+export interface NextTask { title: string; line?: string; frame?: string; src?: string; task?: "setup" | "rescan"; pic?: string }
 export interface Affect { group: string; name: string; files: string[]; shots: { frameId: string; name: string; url?: string }[] }
 
 export type RoundKind = "comment" | "reopen" | "answer";

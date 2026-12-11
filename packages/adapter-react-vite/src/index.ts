@@ -3,7 +3,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { parse } from "@babel/parser";
-import type { AuthoredFrameDef, FrameworkAdapter, PageDef, ProjectInfo, RunningProject } from "../../core/src/adapter.ts";
+import { appDir, type AuthoredFrameDef, type FrameworkAdapter, type PageDef, type ProjectInfo, type RunningProject } from "../../core/src/adapter.ts";
 import { uilabPlugins } from "./plugin.ts";
 import { uilabBridge } from "../../bridge/src/bridge.ts";
 
@@ -34,19 +34,23 @@ export const reactVite: FrameworkAdapter = {
     // Always the project's OWN Vite (its version, its config); we only add plugins.
     // Run from the project, as `vite` would be: its tools resolve paths against the cwd (Tailwind 3 `content` globs
     // gave an empty stylesheet when the lab was started elsewhere). One lab process serves one project.
-    process.chdir(project.root);
-    const req = createRequire(path.join(project.root, "package.json"));
+    // The app may live in a subfolder of the repo (PLAN #134): Vite runs from there; stamps stay repo-relative.
+    const dir = appDir(project);
+    process.chdir(dir);
+    const req = createRequire(path.join(dir, "package.json"));
     const vite = await import(pathToFileURL(viteEsmEntry(req)).href);
-    const configFile = CONFIGS.map((c) => path.join(project.root, c)).find((p) => fs.existsSync(p));
+    const configFile = CONFIGS.map((c) => path.join(dir, c)).find((p) => fs.existsSync(p));
     // The project's own `root` (e.g. `src/client`) must win: an inline root would override it and serve 404s.
     // A relative root is resolved against the project, as `vite` run from there would, not against the lab's cwd.
-    const projectRoot = { name: "uilab:root", config: (c: any) => ({ root: path.resolve(project.root, c.root ?? ".") }) };
+    const projectRoot = { name: "uilab:root", config: (c: any) => ({ root: path.resolve(dir, c.root ?? ".") }) };
+    // Lab files outside the app (the repo's .uilab/frames) are served too.
+    const fsAllow = project.app ? { fs: { allow: [vite.searchForWorkspaceRoot?.(dir) ?? dir, project.root] } } : {};
     const server = await vite.createServer({
       configFile,
       clearScreen: false,
       logLevel: "warn",
       plugins: [projectRoot, ...uilabPlugins({ root: project.root, bridgeCode: uilabBridge.toString(), middleware: opts.middleware })],
-      server: { port: opts.port ?? 5180, strictPort: false, host: opts.host ?? "localhost", open: false },
+      server: { port: opts.port ?? 5180, strictPort: false, host: opts.host ?? "localhost", open: false, ...fsAllow },
     });
     await server.listen();
     holdFullReloads(server, () => opts.onReload?.("change"));
@@ -61,7 +65,7 @@ export const reactVite: FrameworkAdapter = {
   async discoverPages(project) {
     const authored = readJson(path.join(project.uilabDir, "pages.json"));
     if (Array.isArray(authored?.pages) && authored.pages.length) return authored.pages as PageDef[];
-    const rr = scanReactRouter(project.root);
+    const rr = scanReactRouter(appDir(project));
     if (rr.length) return rr;
     return [{ id: "index", name: "Index", route: "/", viewport: PHONE }];
   },

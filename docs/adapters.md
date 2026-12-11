@@ -171,7 +171,7 @@ Checked before react-vite (a Next repo may carry vite for vitest). Webpack dev o
 ## Any web project (`packages/adapter-web`, PLAN #64–73)
 
 The fallback: it takes every project the rich adapters didn't detect, so the lab never refuses to open a folder. Until
-Set up has written `.uilab/project.json` → `"dev"`, every frame shows a "not set up" page and the Set up banner is up.
+Start (or Set up) has written `.uilab/project.json` → `"dev"`, every frame shows a "not set up" page and the Start banner is up.
 A project without a web UI at all (a desktop app) is reported by Set up as "not a web UI"; the lab can't show it.
 
 ```jsonc

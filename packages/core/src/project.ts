@@ -8,7 +8,7 @@ snapshots/
 `;
 
 /** Resolve the project and make sure its .uilab/ exists. The ONLY place we write in the target. */
-export function openProject(root: string): ProjectInfo {
+export function openProject(root: string, app = ""): ProjectInfo {
   const abs = path.resolve(root);
   if (!fs.existsSync(abs)) throw new Error(`No such folder: ${abs}`);
   const pkg = (() => { try { return JSON.parse(fs.readFileSync(path.join(abs, "package.json"), "utf8")); } catch { return {}; } })();
@@ -17,7 +17,7 @@ export function openProject(root: string): ProjectInfo {
   const gi = path.join(uilabDir, ".gitignore");
   if (!fs.existsSync(gi)) fs.writeFileSync(gi, GITIGNORE);
   const cfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(uilabDir, "project.json"), "utf8")); } catch { return {}; } })();
-  return { root: abs, name: cfg.name ?? pkg.name ?? path.basename(abs), uilabDir };
+  return { root: abs, name: cfg.name ?? pkg.name ?? path.basename(abs), uilabDir, app };
 }
 
 export interface Flow { from: string; src: string; label?: string; to: string; learnedAt: number }

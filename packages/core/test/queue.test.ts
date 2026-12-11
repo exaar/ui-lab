@@ -39,7 +39,7 @@ function setup(plan: Turn[], runner: "fake" | "claude" = "fake") {
   fs.writeFileSync(planFile, JSON.stringify(plan));
   const sessions: (string | undefined)[] = [];
   // The fake agent speaks Hermes' stream format.
-  const fake: Runner = { ...hermes, id: "fake", name: "Fake", launchedUs: () => false,
+  const fake: Runner = { ...hermes, id: "fake", name: "Fake", launchedUs: () => false, detect: async () => ({ id: "fake", name: "Fake", ok: true, models: [] }),
     start: ({ sessionId, cwd, promptFile }) => { sessions.push(sessionId); return spawnTree(process.execPath, [FAKE, planFile, promptFile], { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FAKE_PLAN: "" } }); } };
   if (runner === "claude") fakeClaude(planFile);
   const q = createQueue({
@@ -336,4 +336,41 @@ test("options: the agent proposes looks and edits nothing; an edit fails the tas
   const bad = await t.until(j.id, ["accepted", "failed"], 60_000);
   assert.equal(bad.status, "failed");
   assert.doesNotMatch(t.read("src/Box.tsx")!, /^x$/, "its edit was reverted");
+});
+
+test("start: runs by itself on a first open, asks with choices, ends with next-task cards; edits only .uilab (PLAN #134-136)", async () => {
+  const t = setup([
+    { result: { status: "question", question: "Where does the data come from?", choices: [{ label: "Sample data", description: "fixtures from the types" }, { label: "As it is" }, "Live data", { nope: 1 }] } },
+    { write: { ".uilab/fixtures/recorded/api/status.json": "{}" }, result: { status: "done", summary: "filled", next: [
+      { title: "Show every screen", line: "Search, Collection, Home", task: "setup" },
+      { title: "Give cards room", line: "Home: monitor names", frame: "page-home", src: "src/a.ts:1:1" },
+      { line: "no title: dropped" },
+    ] } },
+  ]);
+  fs.rmSync(path.join(t.root, ".uilab/project.json"));
+  t.git("add", "-A"); t.git("commit", "-qm", "fresh");
+  process.env.UILAB_AUTOSTART = "1";
+  try { await t.q.autoStart(); await t.q.autoStart(); } finally { delete process.env.UILAB_AUTOSTART; }
+  const starts = t.q.state().items.filter((i: Item) => i.kind === "start");
+  assert.equal(starts.length, 1, "once");
+  const asked = await t.until(starts[0].id, ["needs_answer", "failed"]);
+  assert.equal(asked.status, "needs_answer", asked.error);
+  assert.deepEqual(asked.choices, [{ label: "Sample data", description: "fixtures from the types" }, { label: "As it is", description: undefined }, { label: "Live data", description: undefined }]);
+  assert.match(t.calls()[0].prompt, /Start: the user just opened this project/);
+  t.q.answer(asked.id, "Sample data");
+  const done = await t.until(asked.id, ["done", "failed"]);
+  assert.equal(done.status, "done", done.error);
+  assert.match(t.calls()[1].prompt, /The user answered: «Sample data»/);
+  assert.deepEqual(done.next?.map((n) => [n.title, n.task, n.frame]), [["Show every screen", "setup", undefined], ["Give cards room", undefined, "page-home"]]);
+  assert.equal(t.q.state().map.needsSetup, false, "a finished Start is the project's first set-up");
+  await t.q.autoStart();
+  assert.equal(t.q.state().items.filter((i: Item) => i.kind === "start").length, 1, "never again");
+});
+
+test("start: an edit to the app's code reverts the task", async () => {
+  const t = setup([{ write: { "src/a.ts": "export const a = 9;\n" }, result: { status: "done" } }]);
+  const i = t.q.projectTask("start");
+  const r = await t.until(i.id, ["done", "failed"]);
+  assert.equal(r.status, "failed");
+  assert.match(r.error!, /outside the allowed paths \(src\/a\.ts\)/);
 });

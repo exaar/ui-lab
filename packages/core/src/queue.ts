@@ -28,6 +28,10 @@ export interface Item {
   createdAt: number; sentAt?: number; startedAt?: number; finishedAt?: number;
   batch?: string; checkpoint?: string; revertedBy?: string; diff?: { path: string; add: number; del: number }[];
   log: string[]; agentSummary?: string; note?: string; question?: string; answer?: string; error?: string;
+  /** A question's answers to pick from (PLAN #136): the agent's pick first; free text stays possible. */
+  choices?: Choice[];
+  /** What the agent would do next (PLAN #135): cards under a finished task; a click queues one. */
+  next?: NextTask[];
   shots?: { before?: string; beforeFrame?: string; after?: string; afterFrame?: string };
   checks?: { name: string; ok: boolean; out: string }[];
   /** Where the element is after the edit (agent-reported), for the after-screenshot. */
@@ -61,12 +65,32 @@ export interface DrawingIn { frameId: string; w: number; h: number; svg: string;
 export interface AgentOption { name: string; why?: string; changes: { label: string; css: Record<string, string>; tw?: string }[] }
 export interface Affect { group: string; name: string; files: string[]; shots: { frameId: string; name: string; url?: string }[] }
 export type RoundKind = "comment" | "reopen" | "answer";
-/** "setup": first map of a project the lab never set up (PLAN #63). "rescan": bring .uilab (pages, frames, data) in line
+export interface Choice { label: string; description?: string }
+export interface NextTask { title: string; line?: string; frame?: string; src?: string; task?: "setup" | "rescan"; pic?: string }
+/** The agent's choices / next tasks, kept to what the lab shows. */
+export function cleanChoices(raw: unknown): Choice[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.slice(0, 4).map((c: any) => (typeof c === "string" ? { label: c } : c)).filter((c: any) => c && typeof c.label === "string" && c.label.trim())
+    .map((c: any) => ({ label: c.label.trim().slice(0, 80), description: typeof c.description === "string" ? c.description.trim().slice(0, 300) || undefined : undefined }));
+  return out.length ? out : undefined;
+}
+export function cleanNext(raw: unknown): NextTask[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const s = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined);
+  const out = raw.slice(0, 3).filter((t: any) => t && s(t.title, 60)).map((t: any): NextTask => ({
+    title: s(t.title, 60)!, line: s(t.line, 200), frame: s(t.frame, 120), src: s(t.src, 300),
+    task: t.task === "setup" || t.task === "rescan" ? t.task : undefined,
+  }));
+  return out.length ? out : undefined;
+}
+/** "start": get a project the lab never saw running and looking real, fast (PLAN #134). "setup": the full map of its
+ *  screens, dialogs, data, checks and ship (PLAN #63; offered as a next task now). "rescan": bring .uilab (pages, frames, data) in line
  *  with the code. "ship-setup": write the project's ship command. */
-export type ProjectTask = "setup" | "rescan" | "ship-setup";
+export type ProjectTask = "start" | "setup" | "rescan" | "ship-setup";
 /** Item kinds: project tasks, plus «Ask agent» for Options on an element (PLAN #97: proposes looks, edits nothing). */
 export type ItemKind = ProjectTask | "options";
 const PROJECT_TASKS: Record<ProjectTask, { label: string; text: string }> = {
+  start: { label: "Project · Start", text: "Get this project running in UI Lab, looking like the real thing." },
   setup: { label: "Project · Set up", text: "Set up this project in UI Lab: map its screens, dialogs and data, its checks and rules, and how it ships." },
   rescan: { label: "Project · Rescan", text: "Rescan the project: bring the lab's map (pages, frames, data) in line with the code as it is now." },
   "ship-setup": { label: "Project · Ship to live", text: "Set up «Ship to live» for this project: write its ship command so the lab's Ship button can put accepted changes on live." },
@@ -138,7 +162,7 @@ export function readAgentConfig(project: ProjectInfo): AgentConfig {
   let a: any = {};
   try { a = JSON.parse(fs.readFileSync(path.join(project.uilabDir, "project.json"), "utf8")).agent ?? {}; } catch { /* defaults */ }
   return {
-    allow: a.allow ?? ["src/**", ".uilab/**"],
+    allow: a.allow ?? [project.app ? `${project.app}/src/**` : "src/**", ".uilab/**"],
     checks: a.checks ?? defaultChecks(project.root),
     notes: typeof a.notes === "string" ? [a.notes] : a.notes ?? [],
   };
@@ -280,7 +304,7 @@ export function createQueue(o: {
     let k = 0;
     for (const id of ids) {
       const i = q.items.find((x) => x.id === id);
-      if (i && (i.status === "draft" || i.status === "reopened" || i.status === "failed")) Object.assign(i, { status: "sent", sentAt: Date.now() + k++, batch: b.id, error: undefined, question: undefined, answer: undefined });
+      if (i && (i.status === "draft" || i.status === "reopened" || i.status === "failed")) Object.assign(i, { status: "sent", sentAt: Date.now() + k++, batch: b.id, error: undefined, question: undefined, answer: undefined, choices: undefined });
     }
     if (k) q.batches.push(b);
     save(true);
@@ -402,7 +426,7 @@ export function createQueue(o: {
       log: i.log, summary: i.agentSummary, error: i.error, question: i.question,
       checkpoint: i.checkpoint, revertedBy: i.revertedBy, diff: i.diff, checks: i.checks, shots,
     });
-    Object.assign(i, { outcome: undefined, log: [], shots: {}, checkpoint: undefined, revertedBy: undefined, diff: undefined, checks: undefined, agentSummary: undefined, error: undefined, newHost: undefined, affects: undefined });
+    Object.assign(i, { outcome: undefined, log: [], shots: {}, checkpoint: undefined, revertedBy: undefined, diff: undefined, checks: undefined, agentSummary: undefined, error: undefined, newHost: undefined, affects: undefined, next: undefined });
   };
 
   const runTask = async (i: Item, batch: Batch, cfg: AgentConfig) => {
@@ -443,7 +467,7 @@ export function createQueue(o: {
 
     if (res.status === "question") {
       if (changed.length) { await git.restore(snap, changed.map(git.toRoot)); say(i, `↺ reverted ${changed.length} file(s): questions come before edits`); }
-      return patch(i, { status: "needs_answer", question: res.question || res.summary || "?", agentSummary: res.summary, finishedAt: Date.now() });
+      return patch(i, { status: "needs_answer", question: res.question || res.summary || "?", choices: cleanChoices(res.choices), agentSummary: res.summary, finishedAt: Date.now() });
     }
     if (res.status !== "done") {
       if (changed.length) await git.restore(snap, changed.map(git.toRoot));
@@ -475,12 +499,24 @@ export function createQueue(o: {
       const r = await shoot(t, shotsFor(i), "after");
       i.shots = { ...i.shots, after: r.element && shotUrl(i, r.element), afterFrame: r.frame && shotUrl(i, r.frame) };
     }
-    if (!changed.length) return patch(i, { status: "done", agentSummary: res.summary || "No code changes were needed.", finishedAt: Date.now() });
+    const next = cleanNext(res.next);
+    if (next) void nextPictures(i, next);
+    if (!changed.length) return patch(i, { status: "done", agentSummary: res.summary || "No code changes were needed.", next, finishedAt: Date.now() });
     await affected(i, changed).catch((e) => say(i, `⚠ other groups' screens: ${(e as Error).message}`));
     const msg = `uilab #${i.n}: ${i.text.split("\n")[0].slice(0, 64)}\n\n${res.summary ?? ""}\n\nUI Lab item ${i.id} · ${i.anchor.src}`.trim();
     const sha = await git.commit(changed.map(git.toRoot), msg);
     say(i, `✓ checkpoint ${sha.slice(0, 7)} (${changed.length} file${changed.length > 1 ? "s" : ""})`);
-    patch(i, { status: "done", checkpoint: sha, diff: await git.numstat(sha), agentSummary: res.summary, finishedAt: Date.now(), answer: undefined, note: undefined });
+    patch(i, { status: "done", checkpoint: sha, diff: await git.numstat(sha), agentSummary: res.summary, next, finishedAt: Date.now(), answer: undefined, note: undefined });
+  };
+
+  /** A next-task card that points at an element gets its picture: a clip of that element as the frame shows it now. */
+  const nextPictures = async (i: Item, next: NextTask[]) => {
+    for (const [k, t] of next.entries()) {
+      const f = t.frame ? o.frame(t.frame) : undefined;
+      if (!f || !t.src) continue;
+      const r = await shoot({ url: o.devUrl + f.url, viewport: f.viewport, hosts: [t.src], steps: f.steps }, shotsFor(i), `next-${k}`).catch(() => null);
+      if (r?.element) { t.pic = shotUrl(i, r.element); save(); }
+    }
   };
 
   const abort = async (i: Item, snap: Snapshot, why: string) => {
@@ -495,7 +531,7 @@ export function createQueue(o: {
   const scoped = async (i: Item, snap: Snapshot, cfg: AgentConfig): Promise<string[] | null> => {
     const all = (await git.changedSince(snap)).map(git.toProject).filter((p) => !ignored(p));
     // Set up and rescan map the project; they never edit it.
-    const allow = i.kind === "rescan" || i.kind === "setup" ? [".uilab/**"] : i.kind === "options" ? [] : cfg.allow;
+    const allow = i.kind === "rescan" || i.kind === "setup" || i.kind === "start" ? [".uilab/**"] : i.kind === "options" ? [] : cfg.allow;
     const outside = all.filter((p) => p.startsWith("..") || !allow.some((a) => glob(a).test(p)));
     if (outside.length) {
       await git.restore(snap, all.map(git.toRoot));
@@ -571,7 +607,7 @@ export function createQueue(o: {
   };
 
   // One agent turn: start the batch's agent, stream its events into the item log, parse the result line.
-  const turn = (i: Item, batch: Batch, text: string, cfg: AgentConfig) => new Promise<{ status: string; summary?: string; question?: string; anchor?: string; error?: string; options?: unknown[] }>((resolve) => {
+  const turn = (i: Item, batch: Batch, text: string, cfg: AgentConfig) => new Promise<{ status: string; summary?: string; question?: string; anchor?: string; error?: string; options?: unknown[]; choices?: unknown; next?: unknown }>((resolve) => {
     fs.mkdirSync(shotsFor(i), { recursive: true });
     const qf = path.join(shotsFor(i), `prompt-${Date.now()}.md`);
     fs.writeFileSync(qf, text);
@@ -679,11 +715,18 @@ Self-check before finishing
    Open the PNG files and look at them (compare with "before").
 3. Fix and repeat until it's right.
 
+Questions: one at a time. When there are real alternatives, give them as "choices" (2–4), your pick first, each
+{"label":"<a few words>","description":"<what happens / what the user will see>"}; the user can still answer in words.
+Next tasks: when you finish a task (status "done"), add "next": 2–3 things you would do next for this project, from what
+you saw, each {"title":"<about four words, as the user would ask for it>","line":"<what changes and where, one line>",
+"frame":"<frame id it's about, optional>","src":"<file:line:col of the element it starts from, optional>"}. Not a pitch:
+concrete, worth doing, in the user's language.
+
 Finish with a short summary for the user in the language of their comment (plain words, what changed and why), then as the very last line:
-UILAB_RESULT {"status":"done" | "question" | "failed", "summary":"<the same summary, one paragraph>", "question":"<only for question>", "anchor":"<file:line:col of the element now, optional>"}
+UILAB_RESULT {"status":"done" | "question" | "failed", "summary":"<the same summary, one paragraph>", "question":"<only for question>", "choices":[…only for a question, optional], "next":[…], "anchor":"<file:line:col of the element now, optional>"}
 `;
     const next = "Next task (same rules as before; finish with the UILAB_RESULT line).\n\n";
-    const task = i.kind === "rescan" ? rescanTask(i) : i.kind === "setup" ? setupTask(i, cfg) : i.kind === "ship-setup" ? shipSetupTask(i, cfg) : i.kind === "options" ? await optionsTask(i)
+    const task = i.kind === "rescan" ? rescanTask(i) : i.kind === "start" ? startTask(i) : i.kind === "setup" ? setupTask(i, cfg) : i.kind === "ship-setup" ? shipSetupTask(i, cfg) : i.kind === "options" ? await optionsTask(i)
       : i.edits ? await editTask(i) : isProject(i.anchor) ? generalTask(i) : await elementTask(i);
     return (first ? rules + "\n" : next) + task;
   };
@@ -816,6 +859,41 @@ ${steps ? `2. States: every dialog, sheet, popover or menu worth commenting on g
    and checks move into its group (rules for the whole site stay in agent.notes), its pages/fixtures stay as they are.
    Dynamic routes (/project/[slug]) are one page each: route "/project/[slug]" + "instances": [two or three real ones].`;
 
+  // Start (PLAN #134–136): the first open of a project. Running and looking real in minutes; the full map is a next task.
+  const startTask = (i: Item) => {
+    const rich = !o.setupNotes; // a rich adapter runs the app itself (source links, hot updates)
+    return `## Task #${i.n} (id ${i.id}) — project task, no element
+Start: the user just opened this project in UI Lab for the first time. Get it showing in the lab, live and looking like
+the real thing, in a few minutes. Don't map every screen now: that's a next task. Edit only .uilab/ — never the app's code.
+Docs: ${DOCS}/adapters.md, ${DOCS}/data.md (fixtures, variants, reads).
+
+Before anything else, write ONE short line to the user (in the language of the project's UI): what you are about to do —
+look through the code to see how it runs and what data it needs, then make it show in the lab. A newcomer can't tell
+that reading files means you are setting their project up.
+
+1. Running. ${rich
+  ? `The lab already runs the app${project.app ? ` (in ${project.app})` : ""} with its own dev server: ${o.devUrl}. Nothing to start.`
+  : `The lab has no rich adapter for this stack.\n${(o.setupNotes ?? "").replace(/<lab>/g, o.labUrl())}`}
+2. Look at it: frames are listed at GET ${o.labUrl()}/api/frames; see one rendered with
+   ${checkCall(`{"id":"${i.id}","frame":"<frame id>"}`)}
+   and open the PNG it returns. Read how the app gets its data (fetch/axios calls, the API it talks to).
+3. Data. If the frames are empty or show a "no connection"/error state because the data comes from a server, and
+   .uilab/fixtures has nothing for it, ask the user ONE question (status "question") with "choices", your pick first, each
+   saying what the frame will then show, e.g.:
+   - "Sample data" — you write realistic fixtures into .uilab/fixtures from the app's types and the server code; the
+     frames show a filled app; taps never reach anything real.
+   - "As it is" — nothing added; the frames show the app's own empty / no-connection states.
+   - "Live data" — only if a safe read-only backend exists (data.live, ${DOCS}/data.md); say what it would read.
+   If the frames already look real, or the app has no server data, don't ask. After "Sample data": write the fixtures,
+   check a frame again, fix until it looks real.
+4. .uilab/project.json: keep every key that exists; add "name" if missing.
+5. Summary: one short paragraph — what's on the canvas now and how it's fed. Then "next": 2–3 cards from what you saw. If
+   the app has screens, tabs, dialogs or states not on the canvas yet, one of them is mapping them:
+   {"title":"<e.g. Show every screen>","line":"<which ones>","task":"setup"} (that card runs the full map: screens,
+   dialogs, data, checks, ship).
+${reopened(i)}`;
+  };
+
   const rescanTask = (i: Item) => `## Task #${i.n} (id ${i.id}) — project task, no element
 Rescan: the project changed outside the lab (other sessions, other people). Bring the lab's map in line with the code as
 it is NOW, so every screen, dialog and piece of data shows up in the lab. Edit only .uilab/ — never the app's code.
@@ -871,7 +949,7 @@ ${reopened(i)}`;
   };
   void refreshMap();
   /** A project the lab never set up (no project.json yet, no finished set-up task) gets the Set up banner (PLAN #63). */
-  const needsSetup = () => !fs.existsSync(path.join(project.uilabDir, "project.json")) && !q.items.some((i) => i.kind === "setup" && (i.status === "done" || i.status === "accepted"));
+  const needsSetup = () => !fs.existsSync(path.join(project.uilabDir, "project.json")) && !q.items.some((i) => (i.kind === "setup" || i.kind === "start") && (i.status === "done" || i.status === "accepted"));
   const state = () => ({ items: q.items, runner, map: { ...map, needsSetup: needsSetup() }, git: isRepo });
   /** «Init git» (PLAN #68), on the user's press: first commit of the project as it is, then the queue can run. */
   const initGit = async () => {
@@ -882,9 +960,20 @@ ${reopened(i)}`;
     if (runner.state === "blocked") setRunner({ state: "idle" });
     o.onChange();
     void tick();
+    void autoStart();
   };
   void tick();
-  return { state, initGit, add, addEdits, addOptions, projectTask, refreshMap, sendItems, edit, remove, unsend, accept, reopen, answer, revert, stop, clear, check, retry, diff: async (id: string, c?: string) => {
+  /** First open of a project the lab never saw (PLAN #134): Start runs by itself, once, when it's a git repo. */
+  const autoStart = async () => {
+    // Not under the test runner (UILAB_AUTOSTART=1 forces it), and only with an agent on this machine.
+    if ((process.env.UILAB_AUTOSTART ?? (process.env.NODE_TEST_CONTEXT ? "0" : "1")) === "0") return;
+    if (!(await o.agents.ready).some((a) => a.ok)) return;
+    if (!needsSetup() || q.items.some((i) => i.kind === "start" || i.kind === "setup")) return;
+    if (!(await gitReady)) return o.log("start: waits for «Init git»");
+    o.log("start: a first open — the agent gets the project running");
+    projectTask("start");
+  };
+  return { state, initGit, add, addEdits, addOptions, projectTask, autoStart, refreshMap, sendItems, edit, remove, unsend, accept, reopen, answer, revert, stop, clear, check, retry, diff: async (id: string, c?: string) => {
     const i = get(id);
     const all = [i.checkpoint, ...(i.rounds ?? []).map((r) => r.checkpoint)].filter(Boolean);
     const sha = c ? all.find((x) => x === c) : i.checkpoint;

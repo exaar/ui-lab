@@ -8,7 +8,7 @@ import { execSync, type ChildProcess } from "node:child_process";
 import { killTree, spawnTree } from "../../core/src/platform.ts";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import type { AuthoredFrameDef, FrameworkAdapter, PageDef, ProjectInfo, RunningProject } from "../../core/src/adapter.ts";
+import { appDir, type AuthoredFrameDef, type FrameworkAdapter, type PageDef, type ProjectInfo, type RunningProject } from "../../core/src/adapter.ts";
 import { uilabBridge } from "../../bridge/src/bridge.ts";
 import { startProxy } from "../../core/src/proxy.ts";
 
@@ -46,7 +46,7 @@ export const nextjs: FrameworkAdapter = {
     // was blocked by it as an uncommitted change).
     ensureIgnored(project.uilabDir, [".session", "next-dev.log"]);
 
-    const req = createRequire(path.join(project.root, "package.json"));
+    const req = createRequire(path.join(appDir(project), "package.json"));
     const nextBin = req.resolve("next/dist/bin/next");
     const logFile = fs.createWriteStream(path.join(project.uilabDir, "next-dev.log"));
     const env: NodeJS.ProcessEnv = {
@@ -60,7 +60,7 @@ export const nextjs: FrameworkAdapter = {
     };
     delete env.TURBOPACK;
     delete env.NODE_ENV;
-    const child: ChildProcess = spawnTree(process.execPath, [nextBin, "dev", "-p", String(upstreamPort), "-H", "127.0.0.1"], { cwd: project.root, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child: ChildProcess = spawnTree(process.execPath, [nextBin, "dev", "-p", String(upstreamPort), "-H", "127.0.0.1"], { cwd: appDir(project), env, stdio: ["ignore", "pipe", "pipe"] });
     let exited: number | null = null;
     child.on("exit", (c) => { exited = c ?? 0; log(`next dev exited (${exited}); log: .uilab/next-dev.log`); });
     const onOut = (b: Buffer) => {
@@ -90,7 +90,7 @@ export const nextjs: FrameworkAdapter = {
   async discoverPages(project) {
     const authored = readJson(path.join(project.uilabDir, "pages.json"));
     if (Array.isArray(authored?.pages) && authored.pages.length) return authored.pages as PageDef[];
-    const pages = scanAppRouter(project.root);
+    const pages = scanAppRouter(appDir(project)).map((p) => (project.app && p.file ? { ...p, file: `${project.app}/${p.file}` } : p));
     return pages.length ? pages : [{ id: "index", name: "Index", route: "/", viewport: DESKTOP }];
   },
 
@@ -99,7 +99,7 @@ export const nextjs: FrameworkAdapter = {
   },
 
   routeTemplates(project) {
-    return scanAppRouter(project.root, true).map((p) => p.route);
+    return scanAppRouter(appDir(project), true).map((p) => p.route);
   },
 };
 

@@ -28,12 +28,13 @@ its agent (docs/editor.md).
 - A project the lab runs itself (not React+Vite/Next) shows its state in the top bar's app status (`GET /api/app`). Its
   dependencies install only when the user presses Install there.
 
-## First time on a project: Set up
+## First time on a project: Start
 
-`needsSetup: true` in `open_project` / `lab_status` means the lab has never mapped this project: it shows only the pages
-it found by itself. Tell the user about the «Set up project» banner in the lab, or run `set_up_project` when they ask.
-The lab's agent then maps every screen, dialog and API call into `<project>/.uilab/` (pages, frames, fixture data), finds
-the project's checks and rules, and its ship command. A small app takes 1–3 min, a big one up to 30; follow it with `list_queue`.
+`needsSetup: true` in `open_project` / `lab_status` means the lab has never seen this project. Its agent **starts** it by
+itself (a few minutes): gets the app showing and looking real, and may ask one question with choices (where the data
+comes from) — relay it with its choices and `answer` with the user's pick. A fresh clone shows «Install» in the lab's
+top bar first (never install for the user). Start ends with next-task cards in the lab; the full map of every screen,
+dialog and API call (`set_up_project`, 15–30 min on a big app) is usually one of them.
 Later, when the code changed outside the lab, `rescan_project` (or Project menu → Rescan) does the same for what changed.
 
 ## The queue

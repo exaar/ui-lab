@@ -48,7 +48,11 @@ export async function ensureLabUiBuilt(log: (s: string) => void): Promise<string
   const t0 = Date.now();
   const tmp = `${DIST}.tmp-${process.pid}-${Date.now()}`;
   const { build } = await import("vite");
-  await build({ root: LAB_UI, configFile: path.join(LAB_UI, "vite.config.ts"), logLevel: "warn", build: { outDir: tmp, emptyOutDir: true } });
+  // Vite's build sets NODE_ENV=production for the whole process: every child the lab starts later (npm ci for a fresh
+  // clone, the project's own build) would inherit it and skip devDependencies. Put it back as it was.
+  const nodeEnv = process.env.NODE_ENV;
+  try { await build({ root: LAB_UI, configFile: path.join(LAB_UI, "vite.config.ts"), logLevel: "warn", build: { outDir: tmp, emptyOutDir: true, chunkSizeWarningLimit: 8000 } }); } // one bundle by design: no chunk-size advice
+  finally { if (nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = nodeEnv; }
   fs.writeFileSync(path.join(tmp, STAMP), src);
   log(`lab UI built in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   const old = `${DIST}.old-${process.pid}-${Date.now()}`;

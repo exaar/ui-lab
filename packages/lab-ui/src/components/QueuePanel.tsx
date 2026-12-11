@@ -3,8 +3,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { Button, Checkbox, Chip, ScrollShadow, Spinner, Tabs, TextArea, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, History, FileDiff, GitCommitHorizontal, Globe, MessageCircleQuestion, Pencil, Plus, RotateCcw, Send, Square, Trash2, Undo2, X } from "lucide-react";
 import { AgentPicker } from "./AgentPicker";
-import { SENDABLE, getFrame, useLab, type QueueFilter } from "../store";
-import type { Affect, QueueItem, Round, Shots as ShotSet } from "../types";
+import { SENDABLE, getFrame, pickNow, useLab, type QueueFilter } from "../store";
+import { api } from "../session";
+import type { NextTask, Affect, QueueItem, Round, Shots as ShotSet } from "../types";
 import { STATUS, ago } from "./status";
 import { srcLoc } from "../session";
 
@@ -227,6 +228,17 @@ function QueueCard({ item: i, checked, queuePos }: { item: QueueItem; checked: b
             <MessageCircleQuestion size={14} className="mt-0.5 shrink-0 text-warning" />
             <span className="whitespace-pre-wrap">{i.question}</span>
           </div>
+          {!!i.choices?.length && (
+            <div className="flex flex-col gap-1.5">
+              {i.choices.map((c, k) => (
+                <button key={c.label} onClick={() => st().answer(i.id, c.label)}
+                  className="rounded-lg bg-surface px-2.5 py-2 text-left ring-1 ring-white/10 transition-colors hover:ring-warning/60">
+                  <div className="text-[12px] font-semibold text-foreground">{c.label}{k === 0 && <span className="ml-1.5 font-normal text-muted">· recommended</span>}</div>
+                  {c.description && <div className="mt-0.5 text-[11px] leading-snug text-muted">{c.description}</div>}
+                </button>
+              ))}
+            </div>
+          )}
           <TextArea aria-label="Answer" placeholder="Your answer…" rows={2} fullWidth value={reply} onChange={(e) => setReply(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && reply.trim()) { e.preventDefault(); st().answer(i.id, reply); setReply(""); } }} />
           <div className="flex justify-end gap-1.5">
@@ -241,6 +253,7 @@ function QueueCard({ item: i, checked, queuePos }: { item: QueueItem; checked: b
           {i.agentSummary && i.status !== "failed" && <div className="whitespace-pre-wrap text-[12px] leading-snug text-foreground/90">{i.agentSummary}</div>}
           <Shots shots={i.shots} />
           <AlsoChanged affects={i.affects} />
+          {i.next?.length && i.status !== "failed" ? <NextTasks item={i} /> : null}
           {(i.checkpoint || i.checks?.length) && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-muted">
               {i.checkpoint && <span className={`flex items-center gap-1 ${i.revertedBy ? "line-through" : ""}`}><GitCommitHorizontal size={12} />{i.checkpoint.slice(0, 7)}</span>}
@@ -433,5 +446,40 @@ function IconBtn({ label, onPress, children }: { label: string; onPress: () => v
       <Button isIconOnly size="sm" variant="ghost" aria-label={label} onPress={onPress}>{children}</Button>
       <Tooltip.Content>{label}</Tooltip.Content>
     </Tooltip>
+  );
+}
+
+/** What the agent would do next (PLAN #135): a click queues it — a project task (map the screens) runs as one, anything
+ *  else as a comment on the project, the element it starts from named. */
+function NextTasks({ item }: { item: QueueItem }) {
+  const [taken, setTaken] = useState<string[]>([]);
+  const go = async (t: NextTask) => {
+    setTaken((x) => [...x, t.title]);
+    try {
+      if (t.task) await api.projectTask(t.task, pickNow());
+      else {
+        const where = t.src ? `
+(Starts from ${t.src}${t.frame ? ` on frame ${t.frame}` : ""}.)` : "";
+        await useLab.getState().addComment(null, `${t.title}${t.line ? ` — ${t.line}` : ""}${where}`, true);
+      }
+    } catch { setTaken((x) => x.filter((y) => y !== t.title)); }
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Next</div>
+      {item.next!.map((t) => {
+        const used = taken.includes(t.title);
+        return (
+          <button key={t.title} disabled={used} onClick={() => void go(t)}
+            className="flex items-center gap-2.5 rounded-lg bg-surface px-2.5 py-2 text-left ring-1 ring-white/10 transition-colors hover:ring-accent/60 disabled:opacity-50">
+            {t.pic && <img src={t.pic} alt="" className="h-10 w-14 shrink-0 rounded object-cover object-top ring-1 ring-white/10" />}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[12px] font-semibold text-foreground">{t.title}{used && <span className="ml-1.5 font-normal text-muted">· queued</span>}</span>
+              {t.line && <span className="block text-[11px] leading-snug text-muted">{t.line}</span>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
