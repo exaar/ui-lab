@@ -22,6 +22,8 @@ type Data = ReturnType<typeof createData>;
 interface Canvas {
   /** Pages found at runtime: nav targets (tabs, links) that no page frame showed yet. */
   found?: PageDef[];
+  /** Screens a frame reached that no frame shows: remembered for the map task, never frames by themselves (PLAN #138). */
+  seen?: { route: string; name?: string }[];
   /** Names a declared page answers to at runtime (its tab key after an app-side rename), by page id. */
   aliases?: Record<string, string[]>;
   frames: Record<string, { variant?: string; /** Route template: the instance shown (#79). */ instance?: string }>;
@@ -154,6 +156,8 @@ export async function startLabServer(o: {
     try { templates = adapter.routeTemplates?.(project) ?? []; } catch { templates = []; }
     declared = listed.map((p) => (canvas.aliases?.[p.id] ? { ...p, aliases: [...(p.aliases ?? []), ...canvas.aliases[p.id]] } : p));
     pages = [...declared, ...(canvas.found ?? []).filter((f) => !pageFor(declared, f.route) && !anchorOf(declared, f.route))];
+    // Seen screens the map now declares are done (PLAN #138).
+    if (canvas.seen?.some((x) => pageFor(declared, x.route))) writeCanvas({ ...canvas, seen: canvas.seen.filter((x) => !pageFor(declared, x.route)) });
     const ds = data.state();
     frames = layout(pages, authored, run, canvas, ds.enabled ? ds.default : null, (p) => pageGroupOf(p, canvas), (f) => {
       if (!hasGroups(groups)) return {};
@@ -332,7 +336,7 @@ export async function startLabServer(o: {
         }
         // ── Canvas: variant per frame, page copies
         if (url.pathname === "/api/canvas" && req.method === "GET") return json(res, 200, readCanvas());
-        // A frame reported a nav target (tab, link) that no page frame shows: add it as a page (PLAN #9, #34). With groups
+        // A frame reported a nav target (tab, link) that no page frame shows (PLAN #9, #34, #138). With groups
         // it only joins the reporting frame's own group (#78); an instance of a route template joins that template (#79).
         if (url.pathname === "/api/pages/found" && req.method === "POST") {
           const b = await body(req);
@@ -354,24 +358,17 @@ export async function startLabServer(o: {
           if (!(await isPage(route))) return json(res, 200, frames);
           const from = frames.find((f) => f.id === b.from);
           if (hasGroups(groups) && from?.group && from.group !== SHARED && groupOfRoute(groups, route) !== from.group) return json(res, 200, frames);
+          // A screen the lab has no frame for is remembered, not put on the canvas (PLAN #138, as Onlook: the frame just
+          // navigates). The map task (Show every screen / Rescan) turns them into frames.
           const c = readCanvas();
           const tpl = templates.find((t) => matchesTemplate(t, route));
-          if (tpl) {
-            const id = "found-" + (tpl.replace(/^[/#]+/, "").replace(/\W+/g, "-").replace(/^-|-$/g, "") || "index");
-            const prev = c.found?.find((p) => p.id === id);
-            const instances = [...new Set([...(prev?.instances ?? []), route])].slice(0, 200);
-            const name = tpl.replace(/^\/+/, "").replace(/\[\.*([^\]]+)\]/g, ":$1") || "/";
-            c.found = [...(c.found ?? []).filter((p) => p.id !== id), { id, name, route: tpl, instances, viewport: pages[0]?.viewport ?? PHONE }];
-            writeCanvas(c);
-            o.log(`page found at runtime: ${route} → template ${tpl}`);
-            return json(res, 200, await framesChanged());
-          }
-          const id = "found-" + (to.replace(/^[/#]+/, "").replace(/\W+/g, "-").replace(/^-|-$/g, "") || "index");
-          const name = String(b.name ?? "").trim().slice(0, 40) || to.replace(/^[/#]+/, "") || "/";
-          c.found = [...(c.found ?? []).filter((p) => p.id !== id), { id, name, route, aliases: route === to ? undefined : [to], viewport: pages[0]?.viewport ?? PHONE }];
+          const at = tpl ?? route;
+          if ((c.seen ?? []).some((x) => x.route === at)) return json(res, 200, frames);
+          const name = tpl ? tpl.replace(/^\/+/, "").replace(/\[\.*([^\]]+)\]/g, ":$1") || "/" : String(b.name ?? "").trim().slice(0, 40) || to.replace(/^[/#]+/, "") || "/";
+          c.seen = [...(c.seen ?? []), { route: at, name }].slice(-100);
           writeCanvas(c);
-          o.log(`page found at runtime: ${name} ${route}`);
-          return json(res, 200, await framesChanged());
+          o.log(`screen seen at runtime (no frame): ${name} ${route}`);
+          return json(res, 200, frames);
         }
         // ── Groups (PLAN #74–87): focus, rename, merge, move a screen.
         if (url.pathname === "/api/focus" && req.method === "POST") {

@@ -40,8 +40,9 @@ Windows `.cmd` shims (npm installs) and process trees go through `core/src/platf
   - `start` — **Start** (PLAN #134): runs by itself, once, on the first open of a project with no `.uilab/project.json`
     (a git repo, an agent on the machine; not under the test runner unless `UILAB_AUTOSTART=1`). It gets the app
     showing and looking real in minutes: says what it's about to do, writes the run recipe for a stack without a rich
-    adapter, and asks one question with choices when the data source isn't obvious (sample fixtures / as it is / live).
-    It ends with next-task cards, one of them usually the full map (`setup`). `POST /api/project/start`.
+    adapter, and fills the frames with sample fixtures by itself when the data comes from a server (PLAN #138: no
+    approvals; it asks only when nothing can be shown without the user, e.g. a login). It ends with next-task cards:
+    the full map (`setup`) when screens are missing, the rest are UI changes it recommends, never data chores. `POST /api/project/start`.
   - `setup` — the full map (PLAN #63): pages, frames, data reads and fixtures, `agent.allow/checks/notes`, and the ship
     command when it's clear. `POST /api/project/setup`; offered as a next-task card after Start.
   - `rescan` — Project menu → Rescan project (`POST /api/project/rescan`) brings `.uilab` in line with code that changed
@@ -115,7 +116,7 @@ what a comment's agent may edit. With fewer than two groups the lab looks and be
   `affects` (the other groups, the files, an after-shot of their screens that use them) and the card shows it.
 - A group's `notes` go into its tasks, its `checks` run after the project's. General comments are about the group in focus
   unless sent as «Whole project» (`POST /api/queue {text, group?}`).
-- Runtime-found pages (#34) only join the group of the frame that reported them (#78). A dynamic route (`/project/[slug]`,
+- Screens reached at runtime (#34, #138) are remembered for the map task, only within the reporting frame's group (#78). A dynamic route (`/project/[slug]`,
   `/user/:id`) is one page: `"route": "/project/[slug]", "instances": [...]`, the frame header switches the instance.
 - Ship stays one per project; its status names the groups the pending files touch.
 

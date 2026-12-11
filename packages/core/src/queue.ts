@@ -700,7 +700,9 @@ Rules
 - Edit only files matching: ${cfg.allow.join(", ")} (relative to the cwd). Anything else gets the whole task reverted.
 - Never install dependencies, build, deploy, start/stop servers, or run git commands that change state (commit, checkout, reset, stash, revert, add). The lab makes one commit per task for you.
 - The frames run on fixture data (.uilab/fixtures, see ${DOCS}/data.md). Never call the real backend${live ? ` (${live})` : ""}: it may control real things.
-- If the comment is ambiguous or needs a decision only the user can make, ask BEFORE editing: finish with status "question" and no changes. Don't guess.
+- Ask only when the answer changes what you build and neither the code nor the screen can tell you (a decision only the
+  user can make): then ask BEFORE editing, finish with status "question" and no changes. Otherwise do the obvious thing
+  and say in the summary what you assumed. Never ask permission for work that is plainly part of the task.
 - Keep the lab's map in sync (allowed even if not asked): a new page/tab/route → add it to .uilab/pages.json if that file exists; ${steps
   ? `a new dialog, sheet, popup or menu → a pages.json entry with "steps" (CSS selectors the lab clicks after load to open it) so the user can see and comment on it.`
   : `a new dialog, sheet, popup, menu or reusable component → add or extend a frame in .uilab/frames/ (*.frame.tsx, one named export per state, e.g. the popup open) so the user can see and comment on it. Follow the existing frames there.`}
@@ -717,10 +719,12 @@ Self-check before finishing
 
 Questions: one at a time. When there are real alternatives, give them as "choices" (2–4), your pick first, each
 {"label":"<a few words>","description":"<what happens / what the user will see>"}; the user can still answer in words.
-Next tasks: when you finish a task (status "done"), add "next": 2–3 things you would do next for this project, from what
-you saw, each {"title":"<about four words, as the user would ask for it>","line":"<what changes and where, one line>",
+Next tasks: you know design and you just looked closely at these screens, so your read is worth offering. When you
+finish a task (status "done"), add "next": 2–3 changes to the UI you would recommend, from what you saw, each
+{"title":"<about four words, as the user would ask for it>","line":"<what changes and where, one line>",
 "frame":"<frame id it's about, optional>","src":"<file:line:col of the element it starts from, optional>"}. Not a pitch:
-concrete, worth doing, in the user's language.
+concrete, worth doing, in the user's language. Never offer lab chores as next tasks (sample data, fixtures, data
+variants, frames for a state): if a screen needs them to look real, that is part of the task you are doing — do it now.
 
 Finish with a short summary for the user in the language of their comment (plain words, what changed and why), then as the very last line:
 UILAB_RESULT {"status":"done" | "question" | "failed", "summary":"<the same summary, one paragraph>", "question":"<only for question>", "choices":[…only for a question, optional], "next":[…], "anchor":"<file:line:col of the element now, optional>"}
@@ -830,8 +834,14 @@ ${g ? `It's about the group «${g.name}»: find every place in it where it appli
 ${groupBrief(i)}${reopened(i)}`;
   };
 
+  /** Routes a frame navigated to that no page frame shows (server: canvas.json → seen, PLAN #138). */
+  const seenScreens = (): string[] => {
+    try { return ((JSON.parse(fs.readFileSync(path.join(project.uilabDir, "canvas.json"), "utf8")).seen ?? []) as { route: string; name?: string }[]).slice(0, 40).map((x) => x.name && x.name !== x.route ? `${x.name} (${x.route})` : x.route); }
+    catch { return []; }
+  };
   const rescanSteps = (i: Item) => `1. Pages: every screen / route / tab the app has today. Fix .uilab/pages.json (routes, names, aliases — keep old names the
-   app still accepts, files). Remove pages whose screens are gone. Current frames: GET ${o.labUrl()}/api/frames.
+   app still accepts, files). Remove pages whose screens are gone. Current frames: GET ${o.labUrl()}/api/frames.${seenScreens().length
+  ? `\n   Screens the user reached in the running app that have no frame yet: ${seenScreens().join(", ")}.` : ""}
    Viewport per page = the screen it is designed for: phone {"w":390,"h":844} for a mobile app, desktop {"w":1280,"h":800}
    for a desktop site or dashboard (a layout with sm:/md:/lg: breakpoints is usually desktop); never copy the docs' example.
 ${steps ? `2. States: every dialog, sheet, popover or menu worth commenting on gets its own page entry in .uilab/pages.json with
@@ -859,12 +869,15 @@ ${steps ? `2. States: every dialog, sheet, popover or menu worth commenting on g
    and checks move into its group (rules for the whole site stay in agent.notes), its pages/fixtures stay as they are.
    Dynamic routes (/project/[slug]) are one page each: route "/project/[slug]" + "instances": [two or three real ones].`;
 
-  // Start (PLAN #134–136): the first open of a project. Running and looking real in minutes; the full map is a next task.
+  // Start (PLAN #134–136, #138): the first open of a project, Onlook's flow without approvals. Running and looking real in
+  // minutes, no question unless nothing can be shown without the user; the full map is a next task.
   const startTask = (i: Item) => {
     const rich = !o.setupNotes; // a rich adapter runs the app itself (source links, hot updates)
+    const seen = seenScreens();
     return `## Task #${i.n} (id ${i.id}) — project task, no element
 Start: the user just opened this project in UI Lab for the first time. Get it showing in the lab, live and looking like
-the real thing, in a few minutes. Don't map every screen now: that's a next task. Edit only .uilab/ — never the app's code.
+the real thing, in a few minutes, without asking for approvals along the way. Don't map every screen now: that's a next
+task. Edit only .uilab/ — never the app's code.
 Docs: ${DOCS}/adapters.md, ${DOCS}/data.md (fixtures, variants, reads).
 
 Before anything else, write ONE short line to the user (in the language of the project's UI): what you are about to do —
@@ -877,21 +890,20 @@ that reading files means you are setting their project up.
 2. Look at it: frames are listed at GET ${o.labUrl()}/api/frames; see one rendered with
    ${checkCall(`{"id":"${i.id}","frame":"<frame id>"}`)}
    and open the PNG it returns. Read how the app gets its data (fetch/axios calls, the API it talks to).
-3. Data. If the frames are empty or show a "no connection"/error state because the data comes from a server, and
-   .uilab/fixtures has nothing for it, ask the user ONE question (status "question") with "choices", your pick first, each
-   saying what the frame will then show, e.g.:
-   - "Sample data" — you write realistic fixtures into .uilab/fixtures from the app's types and the server code; the
-     frames show a filled app; taps never reach anything real.
-   - "As it is" — nothing added; the frames show the app's own empty / no-connection states.
-   - "Live data" — only if a safe read-only backend exists (data.live, ${DOCS}/data.md); say what it would read.
-   If the frames already look real, or the app has no server data, don't ask. After "Sample data": write the fixtures,
-   check a frame again, fix until it looks real.
+3. Data — decide it yourself, don't ask. If the frames are empty or show a "no connection"/error state because the data
+   comes from a server, write sample data: realistic fixtures in .uilab/fixtures built from the app's types and the
+   server code, for everything the app reads — the screens AND what opens from them (details, cards, dialogs, search
+   results), so nothing the user taps shows empty. Reads that go through POST go into data.reads. Taps never reach
+   anything real. Never point the lab at a live backend on your own (it may control real things); the user can switch a
+   frame to live data later. Check the frames again and fix until they look real.
 4. .uilab/project.json: keep every key that exists; add "name" if missing.
-5. Summary: one short paragraph — what's on the canvas now and how it's fed. Then "next": 2–3 cards from what you saw. If
-   the app has screens, tabs, dialogs or states not on the canvas yet, one of them is mapping them:
+5. Ask the user only if nothing can be shown without them (e.g. the app needs a login or a secret you don't have): one
+   question, "choices" with your pick first, each saying what the frame will then show.
+6. Summary: one short paragraph — what's on the canvas now and how it's fed. Then "next": 2–3 cards. One of them shows the
+   rest of the app when it has screens, tabs or dialogs not on the canvas yet:
    {"title":"<e.g. Show every screen>","line":"<which ones>","task":"setup"} (that card runs the full map: screens,
-   dialogs, data, checks, ship).
-${reopened(i)}`;
+   dialogs, data, checks, ship). The others are UI changes you would recommend for what you saw — never data chores.
+${seen.length ? `Screens the user has already reached in the running app (no frame yet): ${seen.join(", ")}.\n` : ""}${reopened(i)}`;
   };
 
   const rescanTask = (i: Item) => `## Task #${i.n} (id ${i.id}) — project task, no element

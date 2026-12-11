@@ -338,9 +338,8 @@ test("options: the agent proposes looks and edits nothing; an edit fails the tas
   assert.doesNotMatch(t.read("src/Box.tsx")!, /^x$/, "its edit was reverted");
 });
 
-test("start: runs by itself on a first open, asks with choices, ends with next-task cards; edits only .uilab (PLAN #134-136)", async () => {
+test("start: runs by itself on a first open, fills data without asking, ends with next-task cards; edits only .uilab (PLAN #134-138)", async () => {
   const t = setup([
-    { result: { status: "question", question: "Where does the data come from?", choices: [{ label: "Sample data", description: "fixtures from the types" }, { label: "As it is" }, "Live data", { nope: 1 }] } },
     { write: { ".uilab/fixtures/recorded/api/status.json": "{}" }, result: { status: "done", summary: "filled", next: [
       { title: "Show every screen", line: "Search, Collection, Home", task: "setup" },
       { title: "Give cards room", line: "Home: monitor names", frame: "page-home", src: "src/a.ts:1:1" },
@@ -348,23 +347,40 @@ test("start: runs by itself on a first open, asks with choices, ends with next-t
     ] } },
   ]);
   fs.rmSync(path.join(t.root, ".uilab/project.json"));
+  fs.writeFileSync(path.join(t.root, ".uilab/canvas.json"), JSON.stringify({ seen: [{ route: "/#/search", name: "Search" }] }));
   t.git("add", "-A"); t.git("commit", "-qm", "fresh");
   process.env.UILAB_AUTOSTART = "1";
   try { await t.q.autoStart(); await t.q.autoStart(); } finally { delete process.env.UILAB_AUTOSTART; }
   const starts = t.q.state().items.filter((i: Item) => i.kind === "start");
   assert.equal(starts.length, 1, "once");
-  const asked = await t.until(starts[0].id, ["needs_answer", "failed"]);
-  assert.equal(asked.status, "needs_answer", asked.error);
-  assert.deepEqual(asked.choices, [{ label: "Sample data", description: "fixtures from the types" }, { label: "As it is", description: undefined }, { label: "Live data", description: undefined }]);
-  assert.match(t.calls()[0].prompt, /Start: the user just opened this project/);
-  t.q.answer(asked.id, "Sample data");
-  const done = await t.until(asked.id, ["done", "failed"]);
+  const done = await t.until(starts[0].id, ["done", "needs_answer", "failed"]);
   assert.equal(done.status, "done", done.error);
-  assert.match(t.calls()[1].prompt, /The user answered: «Sample data»/);
+  assert.equal(t.calls().length, 1, "one turn: no approval round");
+  const prompt = t.calls()[0].prompt;
+  assert.match(prompt, /Start: the user just opened this project/);
+  assert.match(prompt, /decide it yourself, don't ask/);
+  assert.doesNotMatch(prompt, /As it is/, "no data question");
+  assert.match(prompt, /never data chores/);
+  assert.match(prompt, /already reached in the running app \(no frame yet\): Search \(\/#\/search\)/);
   assert.deepEqual(done.next?.map((n) => [n.title, n.task, n.frame]), [["Show every screen", "setup", undefined], ["Give cards room", undefined, "page-home"]]);
   assert.equal(t.q.state().map.needsSetup, false, "a finished Start is the project's first set-up");
   await t.q.autoStart();
   assert.equal(t.q.state().items.filter((i: Item) => i.kind === "start").length, 1, "never again");
+});
+
+test("start: a question it can't avoid comes with clean choices; the answer continues the same task", async () => {
+  const t = setup([
+    { result: { status: "question", question: "The app needs a login. How should the frames show it?", choices: [{ label: "Signed in", description: "sample user" }, { label: "Login screen" }, "Both", { nope: 1 }] } },
+    { result: { status: "done", summary: "ok" } },
+  ]);
+  const i = t.q.projectTask("start");
+  const asked = await t.until(i.id, ["needs_answer", "failed"]);
+  assert.equal(asked.status, "needs_answer", asked.error);
+  assert.deepEqual(asked.choices, [{ label: "Signed in", description: "sample user" }, { label: "Login screen", description: undefined }, { label: "Both", description: undefined }]);
+  t.q.answer(asked.id, "Signed in");
+  const done = await t.until(asked.id, ["done", "failed"]);
+  assert.equal(done.status, "done", done.error);
+  assert.match(t.calls()[1].prompt, /The user answered: «Signed in»/);
 });
 
 test("start: an edit to the app's code reverts the task", async () => {

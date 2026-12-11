@@ -59,7 +59,10 @@ The target project is never modified except inside `.uilab/`.
 
 Pages the adapter doesn't declare are **found at runtime**: when a frame reports a nav target that no page frame shows
 (a `data-uilab-nav` stamp, a same-origin link, a Play-mode navigation, or a tab of an ARIA tab bar whose sibling tab
-already names a known page), the lab adds it via `POST /api/pages/found {to, name, from}`. In a project with groups
+already names a known page), the lab reports it via `POST /api/pages/found {to, name, from}`. Since PLAN #138 a new
+screen is only **remembered** (`canvas.json` → `seen`) and never becomes a frame by itself: the frame just navigates, and
+the map task (Start's «Show every screen» card, Set up, Rescan) gets the list and declares the pages; pages found by
+older labs (`canvas.json` → `found`) stay on the canvas. In a project with groups
 (docs/agents.md → Groups) a found page only joins the group of the reporting frame `from`: a global nav doesn't pull the
 whole site in (PLAN #78). A found route that matches a **route template** (`adapter.routeTemplates()`, e.g. Next's
 `app/project/[slug]/page.tsx` → `/project/[slug]`, or a pages.json page whose route has `[x]` / `:x`) becomes one page with
