@@ -26,4 +26,8 @@
 
 **Mode** — what the mouse does on the canvas: Navigate (move around), Comment/Edit (select, comment, edit, draw), Play (use the app).
 
+**Frozen frame** — a screen off the visible part of the canvas, shown as its last screenshot instead of the live app; it comes back alive, at the same place, when it is in view again.
+
+**Agent session** — one running agent that handles queue items one after another and remembers the earlier ones; it ends after a quiet spell, and the next task starts a new session.
+
 **Pending edit** — an edit seen live in the frame but not applied yet; pending edits on any number of elements are applied together.

@@ -3,7 +3,7 @@
 **Status (2026-12-11):** M1–M3, M6, M7, M7.5, M8, M8.5 (Groups) and Ship are built; M6–M8 gates closed by the
 owner. M9 clean room: two fresh-agent runs on Windows passed (React+Vite+Tailwind 3, Next pages router + MDX) and
 the friend's test on his own Windows machine went well. Published 2026-12-11 as **UI Lab** (public repo, fresh history;
-the development history stays in a private archive). Left: a live macOS run. Next: the UI Lab redesign (#84, #110).
+the development history stays in a private archive). Left: a live macOS run. Next: M10 Redesign, decided in #112–133.
 
 ## What it is
 
@@ -151,6 +151,33 @@ to go through the agent; the direct write path stays as is.
 | 109 | Edit actions sit under the DOM path, corrections folded under «Adjust», «Details (CSS)» at the bottom. |
 | 110 | **M8 closed on technical function;** the editor's UX is redone in the redesign, not before the MVP. |
 
+### Redesign (M10)
+
+| # | Decision |
+|---|----------|
+| 112 | **The redesign is for a stranger:** a first-time user understands the lab without being told (first run, hints, plain labels). |
+| 113 | **Scope = the whole lab interface:** top bar, tree, canvas, queue, element card, modes, the editor's UX (#110) and groups' UI (#84). Server and bridge change only where they slow the interface. |
+| 114 | **Speed first:** frames load fast, many frames on the canvas stay smooth, panning and dragging never lag, and a frame never reloads without a visible reason. Startup is already fast. |
+| 115 | **Hybrid layout:** canvas and selection work like a design tool (Figma); the agent's work (queue and conversation) is a permanent panel, like a chat-first builder, not a hidden dock. |
+| 116 | **Process:** 2–3 static mockups on real screens → the owner picks → decisions here + GLOSSARY → built in pieces, one PR each with tests; speed fixes land before the new layout. |
+| 117 | **Layout A:** screens left, tools at the bottom centre, the element card floats next to the element; the agent's work stays a separate window over the canvas, like today's queue (how it squares with #115: open). |
+| 118 | **No silent reloads:** changes that hot-update in place stay automatic; anything else that would reload a frame shows «Code changed · Reload» on it. Frames touched by a just-finished agent task reload by themselves. |
+| 119 | **Only visible frames are live:** a frame off screen freezes into its last screenshot and comes back alive (URL, scroll, clicks replayed, #73) when it returns. |
+| 120 | The element card keeps comment, path and source line plus one row of quick changes; Options, Adjust and Details (CSS) move under «More», nothing removed. The quick changes themselves are redone (current ones rejected). |
+| 121 | **One Send** plus a «Collect, send later» switch; comments can be written while the agent works. |
+| 122 | The first mockups' look was rejected as generic AI-made UI. **Visual direction: between a colour-grading tool (neutral grey with no tint, dense, numbers in mono, colour only for state) and a quiet pro tool (Linear / Figma UI3: no decoration, hierarchy from type and spacing).** |
+| 123 | The agent window floats over the canvas, open by default, movable and resizable; Q folds it into a strip that still shows status and the current step. |
+| 124 | **The quick-change buttons are out** (unclear effect until pressed, crooked steps, wrong actions, cheap look); replaced by #126. |
+| 125 | **Dark (graphite) and light themes from day one:** one set of design tokens, every component reads only tokens. |
+| 126 | **Direct manipulation replaces quick changes:** drag an edge = size, drag the hatched gap = space between, Alt+drag = space inside, double-click = text; the value shows while dragging and snaps to the project's scale; a hint line names each gesture; colours from the project's palette under «More». |
+| 127 | **Selection = white + black double outline** (visible on any screen, adds no colour); primary buttons are neutral, no colour accent. |
+| 128 | Agent window (default top right): running task with live log, review items with before/after and Accept / Reopen / Revert, queue, folded history, general comment box. Element card: path, source line, comment, «More», «Send». |
+| 129 | **The lab stays a browser tool the user's agent opens on a folder**, never a separate desktop app; the bar for speed and responsiveness is the closest desktop competitor. |
+| 130 | **Kept as differentiators:** approvals as they work today (the agent doesn't ask per action inside the lab's rails; the user is asked only when something is broken or blocked), Versions with rollback and before/after compare, the project split into screens and elements (components), Flow mode over screens, Ship to live. |
+| 131 | **Warm agent session:** the agent starts when the lab opens and lives between tasks; each task is still its own turn with its own checkpoint and Revert; within a session the agent remembers earlier tasks; after 10 idle minutes it stops and the next task starts fresh. Claude Code first, Hermes after a check. |
+| 132 | A comment written while the agent works joins the queue; the running task's card has «Add to current task», which reaches the agent mid-turn. |
+| 133 | **Build order, one PR each, the owner checks between:** 1) speed (narrow subscriptions, zoom through CSS, heavy work paused while the camera moves, built lab UI instead of a dev server, «Code changed» instead of silent reloads, frames in their own process); 2) warm agent session; 3) design system with both themes + the new layout. |
+
 ## Milestones
 
 - **M1 Shell · M2 Engine · M2.5 Data · M3 Queue + agent loop** — built (canvas, react-vite adapter, fixtures and
@@ -166,8 +193,9 @@ to go through the agent; the direct write path stays as is.
 - **M9 Clean room** — in progress. Done: two fresh-agent runs on Windows (install from the README in ~1 min; open, Set
   up and an element comment end to end on a Vite 5 + Tailwind 3 app and on a Next 13 + MDX blog; every lab bug found
   was fixed), the friend's test on Windows, published. Left: a live macOS run.
+- **M10 Redesign** — decided (#112–133). Next: speed PR → warm agent session → design system + new layout (#133).
 
-**Post-MVP:** the UI Lab redesign (#84, #110), Codex and other runners, phone access (open a frame on a phone, comment
+**Post-MVP:** Codex and other runners, phone access (open a frame on a phone, comment
 from it), more rich adapters (Vue, Svelte…, #66), free positioning / inserting elements, live render of old versions
 (#33).
 
