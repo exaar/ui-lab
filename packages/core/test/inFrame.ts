@@ -55,5 +55,14 @@ export async function clickIn(page: Page, frameId: string, el: Locator, at?: { x
       await new Promise((r) => setTimeout(r, 50));
     }
   }
-  await page.mouse.click(x, y);
+  // Headless Chromium on macOS now and then routes the very first input to a fresh out-of-process frame nowhere (its
+  // hit-test data isn't in yet): the frame sees no event at all. Check delivery, and click again if nothing arrived.
+  for (let i = 0; i < 4; i++) {
+    await el.evaluate((e) => { const w = e.ownerDocument.defaultView as any; w.__uilabGot = false; w.addEventListener("pointerdown", () => { w.__uilabGot = true; }, { capture: true, once: true }); });
+    await page.mouse.click(x, y);
+    await new Promise((r) => setTimeout(r, 150));
+    if (await el.evaluate((e) => !!(e.ownerDocument.defaultView as any).__uilabGot).catch(() => true)) return;
+    await new Promise((r) => setTimeout(r, 300 * (i + 1)));
+  }
+  throw new Error(`a click at (${Math.round(x)}, ${Math.round(y)}) never reached frame ${frameId}`);
 }

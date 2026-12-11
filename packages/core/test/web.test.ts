@@ -89,13 +89,7 @@ test("frames render; a click on an unstamped element anchors it by selector and 
   await waitFor("home frame rendered", async () => (await frame("page-home")?.locator(".row").count()) === 3);
   // The lab opens in Navigate (PLAN #104): Comment/Edit picks elements.
   await page.evaluate(() => (window as any).__uilab.getState().setMode("inspect"));
-  // Trace (CI-only flake): did the click reach the frame, did the frame post «select», did the lab get it.
-  await page.evaluate(() => { (window as any).__msgs = []; addEventListener("message", (e) => (window as any).__msgs.push(e.data?.type), true); });
-  await frame("page-home")!.evaluate(() => { (window as any).__clicks = []; for (const t of ["pointerdown", "mousedown", "pointerup", "click"]) addEventListener(t, (e: any) => (window as any).__clicks.push(`${t}:${e.isTrusted ? "T" : "f"}:${Math.round(e.clientX)},${Math.round(e.clientY)}:${(e.target as Element)?.className ?? ""}`), true); });
   await clickIn(page, "page-home", frame("page-home")!.locator(".row").nth(1));
-  await new Promise((r) => setTimeout(r, 1500));
-  out += `
-[trace] frame: ${await frame("page-home")?.evaluate(() => JSON.stringify({ clicks: (window as any).__clicks, cursor: getComputedStyle(document.documentElement).cursor, t: performance.timeOrigin })).catch((e) => "gone " + e)} lab: ${await page.evaluate(() => JSON.stringify((window as any).__msgs))}`;
   await waitFor("selection", async () => !!(await page.evaluate(() => (window as any).__uilab.getState().selection)));
   const sel = await page.evaluate(() => (window as any).__uilab.getState().selection);
   assert.match(sel.src, /^dom:#app > ul\.list > li\.row:nth-of-type\(2\)$/);
