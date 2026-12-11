@@ -7,7 +7,13 @@ export interface ProjectInfo {
   name: string;
   /** Absolute path of the project's .uilab folder. */
   uilabDir: string;
+  /** The web app's folder relative to `root` ("" = the root itself), e.g. "remote/ui" (PLAN #134). Adapters run it from
+   *  there; source stamps, `.uilab` and the agent's paths stay relative to `root`. */
+  app?: string;
 }
+
+/** Absolute folder of the project's web app. */
+export const appDir = (p: ProjectInfo) => (p.app ? `${p.root}/${p.app}` : p.root);
 
 export interface Viewport { w: number; h: number }
 

@@ -3,7 +3,7 @@
 **Status (2026-12-11):** M1–M3, M6, M7, M7.5, M8, M8.5 (Groups) and Ship are built; M6–M8 gates closed by the
 owner. M9 clean room: two fresh-agent runs on Windows passed (React+Vite+Tailwind 3, Next pages router + MDX) and
 the friend's test on his own Windows machine went well. Published 2026-12-11 as **UI Lab** (public repo, fresh history;
-the development history stays in a private archive). Left: a live macOS run. Next: M10 Redesign, decided in #112–133.
+the development history stays in a private archive). Left: a live macOS run. Next: M10 Redesign, decided in #112–137.
 
 ## What it is
 
@@ -177,6 +177,10 @@ to go through the agent; the direct write path stays as is.
 | 131 | **Warm agent session:** the agent starts when the lab opens and lives between tasks; each task is still its own turn with its own checkpoint and Revert; within a session the agent remembers earlier tasks; after 10 idle minutes it stops and the next task starts fresh. Claude Code first, Hermes after a check. |
 | 132 | A comment written while the agent works joins the queue; the running task's card has «Add to current task», which reaches the agent mid-turn. |
 | 133 | **Build order, one PR each, the owner checks between:** 1) speed (narrow subscriptions, zoom through CSS, heavy work paused while the camera moves, built lab UI instead of a dev server, «Code changed» instead of silent reloads, frames in their own process); 2) warm agent session; 3) design system with both themes + the new layout. |
+| 134 | **«Start» replaces the first Set up** (supersedes #63 for a new project): the lab scans the repo itself first (React+Vite / Next apps in any subfolder, not only the root, their ports, a server of the user's already on it); the agent says in one line what it is about to do, saves a run recipe in `.uilab/project.json` (prepare, install with inputs/outputs, servers with port), and the lab, not the agent, installs (skipped when the inputs didn't change), starts, waits until ready and puts one frame on the canvas; next open = the recipe, no agent. Target: about 3–4 minutes. Mapping screens and recording data become next-task cards (#135), not a gate. |
+| 135 | **Next-task cards:** every agent task ends with 2–3 cards in the agent window: a title of about four words as the user would ask, one quieter line (what and where), a real clip of the element; a click queues it as a task. |
+| 136 | **One question only when it isn't obvious** (several apps, no dev script, an unusual start, a busy port): options are real ways to run it, the agent's pick first, each saying what runs and what the frame will show (e.g. sample data / as is / live). A failed start keeps step, command, reason and output tail; the repair finds the cause, proposes, and asks before changing how the project installs or runs. Sample data stays in `.uilab/fixtures`, never in the project's code. |
+| 137 | Build order after speed (#133 1): **Start + next-task cards** (#134–136), then the warm agent session, then the design system + new layout. |
 
 ## Milestones
 
@@ -193,11 +197,12 @@ to go through the agent; the direct write path stays as is.
 - **M9 Clean room** — in progress. Done: two fresh-agent runs on Windows (install from the README in ~1 min; open, Set
   up and an element comment end to end on a Vite 5 + Tailwind 3 app and on a Next 13 + MDX blog; every lab bug found
   was fixed), the friend's test on Windows, published. Left: a live macOS run.
-- **M10 Redesign** — decided (#112–133). Speed, part 1 built: per-frame store slices, no-op updates skipped, zoom
+- **M10 Redesign** — decided (#112–137). Speed, part 1 built: per-frame store slices, no-op updates skipped, zoom
   through CSS, pointer off frames while the camera moves, one message listener, the lab UI served built, frames out
   of process, no silent reloads (fixtures compared by content; Vite's own full reloads held; «Code changed · Reload»;
-  frames touched by a finished task reload by themselves). Left in speed: freezing off-screen frames (#119). Then the
-  warm agent session, then the design system + new layout.
+  frames touched by a finished task reload by themselves). Start + next-task cards built (#134–136: apps in subfolders
+  found, Install for a fresh clone, Start on the first open with one question, next cards). Next: freezing
+  off-screen frames (#119), the warm agent session, the design system + new layout.
 
 **Post-MVP:** Codex and other runners, phone access (open a frame on a phone, comment
 from it), more rich adapters (Vue, Svelte…, #66), free positioning / inserting elements, live render of old versions

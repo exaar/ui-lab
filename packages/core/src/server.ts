@@ -222,7 +222,14 @@ export async function startLabServer(o: {
   });
   // ── Queue + agent (M3), any agent found on this machine (M7)
   const agents = o.agents ?? createAgents();
-  void agents.ready.then((all) => { o.log(`agents: ${all.map((a) => `${a.name} ${a.ok ? a.version ?? "ok" : "✗"}`).join(" · ")}`); broadcast("agents", agentState()); });
+  void agents.ready.then((all) => {
+    o.log(`agents: ${all.map((a) => `${a.name} ${a.ok ? a.version ?? "ok" : "✗"}`).join(" · ")}`);
+    broadcast("agents", agentState());
+    // Start on a first open (PLAN #134), with the agent that opened the lab.
+    // Not before the app's dependencies are installed (a fresh clone): the lab restarts after Install and starts then.
+    if (adapter.id !== "web" && run.app?.().state === "unconfigured") return;
+    void queue.autoStart().catch((e) => o.log(`start: ${(e as Error).message}`));
+  });
   const agentState = () => ({ list: agents.list(), preferred: agents.preferred() });
   const pick = (b: any): AgentPick => ({ agent: typeof b.agent === "string" ? b.agent : undefined, model: typeof b.model === "string" ? b.model : undefined });
   /** A drawing sent with a comment (PLAN #98): the marks' SVG over the frame + what each mark is. */
@@ -270,7 +277,7 @@ export async function startLabServer(o: {
   const code = codeVersion();
   const session = () => ({
     code, stale: codeVersion() !== code,
-    project: { name: project.name, root: project.root.replace(/\\/g, "/"), adapter: adapter.id },
+    project: { name: project.name, root: project.root.replace(/\\/g, "/"), adapter: adapter.id, app: project.app || undefined },
     pid: process.pid,
     devUrl: run.url,
     frames,
@@ -535,7 +542,7 @@ export async function startLabServer(o: {
         if (pm && req.method === "POST") {
           const b = await body(req);
           await framesChanged();
-          try { const i = queue.projectTask(pm[1] as "setup" | "rescan", pick(b)); return json(res, 200, { item: i.id, n: i.n }); } catch (e) { return json(res, 409, { error: String((e as Error)?.message ?? e) }); }
+          try { const i = queue.projectTask(pm[1] as "start" | "setup" | "rescan", pick(b)); return json(res, 200, { item: i.id, n: i.n }); } catch (e) { return json(res, 409, { error: String((e as Error)?.message ?? e) }); }
         }
         if (url.pathname === "/api/ship/stop" && req.method === "POST") { ship.stop(); return json(res, 200, ship.state()); }
         // Agent self-check: headless after-screenshot + console errors of the task's frame.

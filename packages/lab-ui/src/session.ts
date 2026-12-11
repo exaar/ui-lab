@@ -89,7 +89,7 @@ export const api = {
   shipStop: () => post("/api/ship/stop", {}) as Promise<ShipState>,
   shipSetup: (pick: AgentPick) => post("/api/ship/setup", pick) as Promise<{ item: string; n: number }>,
   /** Project tasks: first set-up of a project (PLAN #63) or a rescan of its map (#57). */
-  projectTask: (kind: "setup" | "rescan", pick: AgentPick) => post(`/api/project/${kind}`, pick) as Promise<{ item: string; n: number }>,
+  projectTask: (kind: "start" | "setup" | "rescan", pick: AgentPick) => post(`/api/project/${kind}`, pick) as Promise<{ item: string; n: number }>,
   /** The project's own process (any web project): Install runs its install command, only on the user's press. */
   appInstall: () => post("/api/app/install", {}) as Promise<AppState | null>,
   appRestart: () => post("/api/app/restart", {}) as Promise<AppState | null>,

@@ -31,3 +31,7 @@
 **Agent session** — one running agent that handles queue items one after another and remembers the earlier ones; it ends after a quiet spell, and the next task starts a new session.
 
 **Pending edit** — an edit seen live in the frame but not applied yet; pending edits on any number of elements are applied together.
+
+**Start** — what the lab does by itself the first time a project is opened: its agent gets the app showing and looking real in a few minutes, asking at most one question (where the data comes from).
+
+**Next task** — a card the agent leaves under a finished task: something it would do next; clicking it queues it.

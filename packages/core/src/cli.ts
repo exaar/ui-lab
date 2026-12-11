@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openProject } from "./project.ts";
+import { findApp } from "./detect.ts";
+import { needsInstall, pendingInstall } from "./pending.ts";
+import { appDir } from "./adapter.ts";
 import { startLabServer } from "./server.ts";
 import { createData } from "./data.ts";
 import type { FrameworkAdapter } from "./adapter.ts";
@@ -30,20 +33,20 @@ async function open(target: string) {
   // Detect before openProject: it creates .uilab/, which must not be left behind in a project the lab can't run.
   const root = path.resolve(target);
   if (!fs.existsSync(root)) throw new Error(`No such folder: ${root}`);
-  let adapter: FrameworkAdapter | undefined;
-  for (const a of ADAPTERS) if (await a.detect(root)) { adapter = a; break; }
-  if (!adapter) throw new Error(`No adapter can run ${root}.`);
+  const found = await findApp(root, ADAPTERS.filter((a) => a !== web), web);
+  if (!(await found.adapter.detect(path.join(root, found.app)))) throw new Error(`No adapter can run ${root}.`);
+  if (found.app) log(`app in ${found.app}${found.others.length ? ` (also found: ${found.others.join(", ")})` : ""}`);
   // A .uilab/ this run creates goes again if the lab fails to start (e.g. the project's dev server won't boot).
   const fresh = !fs.existsSync(path.join(root, ".uilab"));
-  try { await boot(root, adapter); }
+  try { await boot(root, found.adapter, found.app); }
   catch (e) {
     if (fresh) fs.rmSync(path.join(root, ".uilab"), { recursive: true, force: true });
     throw e;
   }
 }
 
-async function boot(root: string, adapter: FrameworkAdapter) {
-  const project = openProject(root);
+async function boot(root: string, adapter: FrameworkAdapter, app: string) {
+  const project = openProject(root, app);
   log(`project ${project.name} · adapter ${adapter.id}`);
 
   const port = Number(opt("port", "4870"));
@@ -51,8 +54,13 @@ async function boot(root: string, adapter: FrameworkAdapter) {
   // Frame data is served by core, mounted by the adapter on the project's own dev server.
   let lab: Awaited<ReturnType<typeof startLabServer>> | undefined;
   const data = createData(project, log, (reload) => lab?.dataEvent(reload));
-  const run = await adapter.start(project, { port: Number(opt("target-port", "5180")), log, middleware: data.middleware,
-    onReload: (why) => lab?.reloadEvent(why), onApp: () => lab?.appEvent() });
+  const targetPort = Number(opt("target-port", "5180"));
+  // A fresh clone: the app's dependencies aren't there yet. The lab opens anyway and installs on the user's click.
+  const framework = adapter.id === "next" ? "next" : adapter.id === "react-vite" ? "vite" : null;
+  const run = framework && needsInstall(appDir(project), framework)
+    ? await pendingInstall({ dir: appDir(project), rel: project.app ?? "", port: targetPort, log, onApp: () => lab?.appEvent(), restart: () => restart() })
+    : await adapter.start(project, { port: targetPort, log, middleware: data.middleware,
+      onReload: (why) => lab?.reloadEvent(why), onApp: () => lab?.appEvent() });
   log(`target dev server ${run.url}`);
 
   let closing = false;

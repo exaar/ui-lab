@@ -37,9 +37,13 @@ Windows `.cmd` shims (npm installs) and process trees go through `core/src/platf
 - **Send** creates a batch with the picked agent + model (PLAN #59; empty model = the agent's own default). The first
   task of a batch starts a session; the following tasks, fix rounds and answers resume it.
 - Project tasks (no element, `item.kind`, edit only `.uilab/**` except ship-setup):
-  - `setup` — **Set up project** (PLAN #63): a project with no `.uilab/project.json` gets a banner; the task maps pages,
-    frames, data reads and fixtures, writes `agent.allow/checks/notes`, and the ship command when it's clear.
-    `POST /api/project/setup`.
+  - `start` — **Start** (PLAN #134): runs by itself, once, on the first open of a project with no `.uilab/project.json`
+    (a git repo, an agent on the machine; not under the test runner unless `UILAB_AUTOSTART=1`). It gets the app
+    showing and looking real in minutes: says what it's about to do, writes the run recipe for a stack without a rich
+    adapter, and asks one question with choices when the data source isn't obvious (sample fixtures / as it is / live).
+    It ends with next-task cards, one of them usually the full map (`setup`). `POST /api/project/start`.
+  - `setup` — the full map (PLAN #63): pages, frames, data reads and fixtures, `agent.allow/checks/notes`, and the ship
+    command when it's clear. `POST /api/project/setup`; offered as a next-task card after Start.
   - `rescan` — Project menu → Rescan project (`POST /api/project/rescan`) brings `.uilab` in line with code that changed
     outside the lab. A finished setup/rescan stores HEAD (`mappedAt`); `queue.map.behind` = commits since then outside
     `.uilab`, not counting the lab's own `uilab #N` commits.
@@ -47,7 +51,11 @@ Windows `.cmd` shims (npm installs) and process trees go through `core/src/platf
 - **General comments** (PLAN #47): an item with no element (`anchor.frameId = "project"`), e.g. "dark theme
   everywhere". No before/after screenshots; the agent checks the frames it touches.
 - `POST /api/agent/check {id, frame?, src?}` reloads a frame headless → console errors + screenshots.
-- The agent ends with `UILAB_RESULT {"status":"done|question|failed","summary","question","anchor"}`.
+- The agent ends with `UILAB_RESULT {"status":"done|question|failed","summary","question","choices","next","anchor"}`.
+  `choices` (with a question, PLAN #136): up to 4 `{label, description}`, the agent's pick first, shown as buttons; the
+  answer is the label (free text still works). `next` (with done, PLAN #135): up to 3 `{title, line, frame?, src?,
+  task?}` cards under the finished task; a click queues it (`task: "setup"|"rescan"` runs that project task, anything
+  else becomes a general comment). A card with `frame` + `src` gets a clip of that element.
 - Per task the lab: snapshots the working tree → runs the turn → **scope check** (`agent.allow` globs; anything
   outside → all changes of the task restored, task failed) → **checks** (`agent.checks`; on failure one automatic fix
   round, then restore + failed) → **after screenshot** → **commit** `uilab #N: <comment>` with only the task's files,
