@@ -827,6 +827,7 @@ export function uilabBridge(frameIdArg?: string, opts?: { /** record which scrip
       location.reload();
       return;
     }
+    if (m.type === "device") { safeInsets = m.insets; applySafe(); post({ type: "device", cover: isCover() }); }
     if (m.type === "highlight") highlightSrc = m.src;
     if (m.type === "leave") { hoverBox.style.display = "none"; hoverTag.style.display = "none"; lastHover = undefined; }
     redraw();
@@ -879,6 +880,53 @@ export function uilabBridge(frameIdArg?: string, opts?: { /** record which scrip
     if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; redraw(); }); }
   };
   new MutationObserver(onMut).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+  // Phone view (PLAN #139): a frame can't get env(safe-area-inset-*) from the browser, so the page's own rules
+  // that use them are rewritten with the phone's numbers (and put back when the view goes away).
+  let safeInsets: { top: number; right: number; bottom: number; left: number } | null = null;
+  const isCover = () => /viewport-fit\s*=\s*cover/i.test(document.querySelector('meta[name="viewport"]')?.getAttribute("content") ?? "");
+  const safeOrig = new Map<CSSStyleDeclaration, string>();
+  const subEnv = (css: string, ins: NonNullable<typeof safeInsets>) => {
+    let out = "", i = 0;
+    for (;;) {
+      const at = css.indexOf("env(", i);
+      if (at < 0) return out + css.slice(i);
+      // Find the matching ")" (the fallback can hold var(...) or calc(...)).
+      let depth = 0, end = at + 3;
+      for (; end < css.length; end++) { if (css[end] === "(") depth++; else if (css[end] === ")" && --depth === 0) break; }
+      const side = /^env\(\s*safe-area-inset-(top|right|bottom|left)\b/.exec(css.slice(at, end + 1))?.[1] as keyof typeof ins | undefined;
+      out += css.slice(i, at) + (side ? `${ins[side]}px` : css.slice(at, end + 1));
+      i = end + 1;
+    }
+  };
+  const safeDecls = () => {
+    const out: CSSStyleDeclaration[] = [];
+    const walk = (rules: CSSRuleList) => {
+      for (const r of Array.from(rules)) {
+        const st = (r as CSSStyleRule).style;
+        if (st && (safeOrig.get(st) ?? st.cssText).includes("safe-area-inset")) out.push(st);
+        const kids = (r as CSSGroupingRule).cssRules;
+        if (kids) walk(kids);
+      }
+    };
+    for (const sh of Array.from(document.styleSheets)) { try { walk(sh.cssRules); } catch { /* cross-origin sheet */ } }
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[style*=safe-area-inset]"))) out.push(el.style);
+    return out;
+  };
+  const applySafe = () => {
+    const on = safeInsets && isCover() ? safeInsets : null;
+    for (const st of new Set([...safeDecls(), ...safeOrig.keys()])) {
+      const orig = safeOrig.get(st) ?? st.cssText;
+      if (on) { safeOrig.set(st, orig); st.cssText = subEnv(orig, on); }
+      else if (safeOrig.has(st)) { st.cssText = orig; safeOrig.delete(st); }
+    }
+  };
+  // Style tags added or rewritten later (dev-server hot updates) get the same treatment.
+  let safeQueued = false;
+  new MutationObserver(() => {
+    if (!safeInsets || safeQueued) return;
+    safeQueued = true;
+    requestAnimationFrame(() => { safeQueued = false; applySafe(); });
+  }).observe(document.head, { childList: true, subtree: true, characterData: true });
   post({ type: "ready", url: here() });
   redraw();
 }

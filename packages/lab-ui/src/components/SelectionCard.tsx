@@ -89,7 +89,7 @@ function Inspector({ sel }: { sel: Anchor }) {
     if (!t && !pending) return;
     if (!t && pending) return apply();
     setText("");
-    const drawing = drawingPayload(sel.frameId, frame.viewport.w, frameHeight(sel.frameId));
+    const drawing = drawingPayload(sel.frameId, frameWidth(sel.frameId), frameHeight(sel.frameId));
     const s = useLab.getState();
     (pending ? s.applyEdits({ text: t, send, drawing }) : s.addComment(sel, t, send, undefined, drawing))
       .then((it) => it && toast(send ? `#${it.n} sent to agent` : `#${it.n} added to queue`, { description: sel.label, timeout: 2500 }))
@@ -226,6 +226,12 @@ function Inspector({ sel }: { sel: Anchor }) {
       </div>
     </div>
   );
+}
+
+/** The page's width on the canvas (a phone view runs it at the phone's width, PLAN #139). */
+function frameWidth(frameId: string) {
+  const ifr = document.querySelector<HTMLIFrameElement>(`iframe[data-frame-id="${frameId}"]`);
+  return ifr?.offsetWidth || getFrame(frameId).viewport.w;
 }
 
 /** The frame's height on the canvas (authored frames size to their content). */

@@ -1,9 +1,11 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
 import { Button, Chip, Dropdown, Header, Label, Popover, Separator, Spinner, Tooltip, toast } from "@heroui/react";
-import { Box, CircleAlert, CloudOff, Component, CopyPlus, Database, DatabaseZap, FolderInput, History, Layers, LayoutTemplate, Radio, RotateCw, Trash2, Undo2 } from "lucide-react";
+import { Box, CircleAlert, CloudOff, Component, CopyPlus, Database, DatabaseZap, FolderInput, History, Layers, LayoutTemplate, Radio, RotateCw, Smartphone, Trash2, Undo2 } from "lucide-react";
 import { SHARED, type FrameDef, type Miss } from "../types";
-import { expectDataReload, previewEdit, useLab } from "../store";
+import { expectDataReload, lookOf, previewEdit, useLab } from "../store";
+import { DEVICE, bodySize, pageBox, type FrameLook } from "../devices";
+import { PhoneFrame } from "./PhoneFrame";
 import { pageRoutes, sliceOf } from "../frameIndex";
 import { onFrame } from "../frameBus";
 import { DrawLayer } from "./DrawLayer";
@@ -45,6 +47,13 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
   // -1 from the bridge: a fixed overlay (modal, sheet) is open → the declared device viewport.
   const frameH = f.origin === "authored" && contentH ? (contentH < 0 ? f.viewport.h : Math.min(2400, Math.max(120, contentH))) : f.viewport.h;
   const devUrl = useLab((s) => s.session?.devUrl);
+  // Phone view (PLAN #139): the page runs at the phone's viewport inside a drawn phone.
+  const look = useLab((s) => lookOf(s, f));
+  /** The page asks to run under the status bar (viewport-fit=cover): told by the bridge. */
+  const [cover, setCover] = useState(false);
+  const pb = look ? pageBox(DEVICE, look, cover) : null;
+  const screenW = pb ? pb.w : f.viewport.w, screenH = pb ? pb.h : frameH;
+  const outerW = look ? bodySize(DEVICE).w : f.viewport.w;
   // Every subscription is this frame's own slice as a primitive: a store update re-renders only the frames it touches.
   const learnedKey = useLab((s) => sliceOf(s, f.id).learned);
   const myLearned = useMemo(() => JSON.parse(learnedKey) as { src: string; to: string }[], [learnedKey]);
@@ -76,9 +85,11 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
   // One source handle per element that navigates somewhere (deduped by element).
   const navHandles = useMemo(() => {
     const seen = new Map<string, number>();
-    for (const n of navs ?? []) if (!seen.has(n.src)) seen.set(n.src, Math.min(frameH - 6, Math.max(6, n.y)));
+    // Handle y is in node space: the page's own y plus where the page sits inside the phone.
+    const top = pb ? DEVICE.bezel + pb.top : 0;
+    for (const n of navs ?? []) if (!seen.has(n.src)) seen.set(n.src, top + Math.min(screenH - 6, Math.max(6, n.y)));
     return [...seen];
-  }, [navs, frameH]);
+  }, [navs, screenH, pb?.top]);
   // Register handles first, then publish the navs for edges (avoids React Flow error 008).
   useEffect(() => {
     updateInternals(id);
@@ -105,6 +116,7 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
   useEffect(() => { if (ready) post({ type: "selected", src: selSrc }); }, [ready, selSrc]);
   useEffect(() => { if (ready) post({ type: "highlight", src: hoverSrc }); }, [ready, hoverSrc]);
   useEffect(() => { if (ready) post({ type: "learned", items: myLearned }); }, [ready, myLearned]);
+  useEffect(() => { if (ready) post({ type: "device", insets: look === "home" ? DEVICE.safe : null }); }, [ready, look]);
   const routesKey = useLab((s) => pageRoutes(s.frames));
   const flow = useLab((s) => s.showFlows);
   const pin = useMemo(() => {
@@ -149,6 +161,7 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
         if (f.kind === "page" && (!mine || (mine.copyOf ?? mine.id) !== (f.copyOf ?? f.id))) pageAlias(f.copyOf ?? f.id, m.key);
       }
       else if (m.type === "size") setContentH(m.h);
+      else if (m.type === "device") setCover(m.cover);
       else if (m.type === "hover") {
         useLab.getState().setCanvasHover(m.src ? { frameId: f.id, src: m.src } : null);
       } else if (m.type === "select") {
@@ -236,7 +249,7 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
   return (
     <div
       className="group/frame relative"
-      style={{ width: f.viewport.w }}
+      style={{ width: outerW }}
       onPointerEnter={() => useLab.getState().setHoverFrame(f.id)}
       onPointerLeave={() => useLab.getState().setHoverFrame(null)}
     >
@@ -249,7 +262,7 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
           <Handle type="source" position={Position.Left} id={`navL:${src}`} isConnectable={false} className="!size-1.5 !border-0 !opacity-0" style={{ top: y }} />
         </Fragment>
       ))}
-      <ScreenSized width={f.viewport.w}>
+      <ScreenSized width={outerW}>
       <div
         className="frame-handle flex h-7 cursor-grab items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px] text-muted active:cursor-grabbing"
         onDoubleClick={() => useLab.getState().focusFrame(f.id)}
@@ -258,7 +271,7 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
           <span className={`max-w-full shrink-0 truncate font-medium ${isSelectedFrame ? "text-foreground" : ""}`}>{f.name}</span>
           {f.route && <span className="min-w-0 truncate font-mono text-[11px] opacity-70">{f.route}</span>}
-          <span className="hidden min-w-0 truncate font-mono text-[11px] opacity-40 group-hover/frame:inline">{f.viewport.w}×{f.viewport.h}</span>
+          <span className="hidden min-w-0 truncate font-mono text-[11px] opacity-40 group-hover/frame:inline">{screenW}×{screenH}{look ? ` · ${DEVICE.name}` : ""}</span>
         </span>
         {working && (
           <Chip size="sm" color="warning" variant="soft" className="shrink-0">
@@ -299,6 +312,7 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
         )}
         {f.instances && <InstancePicker f={f} />}
         {f.group && f.kind === "page" && !f.copyOf && <GroupPicker f={f} />}
+        {f.kind === "page" && f.origin !== "authored" && <LookPicker f={f} />}
         <Misses f={f} />
         {f.kind === "page" && f.dataMode === "fixtures" ? <VariantPicker f={f} /> : f.dataMode === "none" && (
           <Tooltip delay={300}>
@@ -315,11 +329,13 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
       </ScreenSized>
       {versionsOpen && <VersionsDialog frame={f} isOpen onClose={() => setVersionsOpen(false)} />}
 
+      {(() => {
+        const page = (
       <div
-        className={`relative overflow-hidden rounded-[22px] bg-black shadow-[0_20px_60px_-20px_rgba(0,0,0,.8)] ring-1 transition-shadow ${
+        className={pb ? "relative size-full overflow-hidden" : `relative overflow-hidden rounded-[22px] bg-black shadow-[0_20px_60px_-20px_rgba(0,0,0,.8)] ring-1 transition-shadow ${
           isSelectedFrame ? "ring-accent/70" : "ring-white/10"
         }`}
-        style={{ width: f.viewport.w, height: frameH }}
+        style={pb ? undefined : { width: f.viewport.w, height: frameH }}
         ref={box}
       >
         {src && (
@@ -356,9 +372,15 @@ export const FrameNode = memo(function FrameNode({ id, data }: NodeProps<FrameNo
             <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onPress={() => useLab.getState().refresh([f.id])}>Reload</Button>
           </div>
         )}
-        <DrawLayer frameId={f.id} w={f.viewport.w} h={frameH} />
+        <DrawLayer frameId={f.id} w={screenW} h={screenH} />
         {working && <div className="uilab-working-ring pointer-events-none absolute inset-x-0 top-0 h-[3px]" />}
       </div>
+        );
+        if (!look) return page;
+        let host = "localhost";
+        try { if (devUrl) host = new URL(devUrl).host; } catch { /* keep */ }
+        return <PhoneFrame d={DEVICE} look={look} cover={cover} host={host} selected={isSelectedFrame}>{page}</PhoneFrame>;
+      })()}
     </div>
   );
 });
@@ -492,6 +514,30 @@ function GroupPicker({ f }: { f: FrameDef }) {
           <Dropdown.Section>
             <Header className="px-2 pb-1 text-[11px] text-muted">Move this screen to</Header>
             {targets.map((g) => <Dropdown.Item key={g.id} id={g.id} textValue={g.name}><Label>{g.name}</Label></Dropdown.Item>)}
+          </Dropdown.Section>
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  );
+}
+
+/** The frame's own phone view (PLAN #139): follow the canvas switch, or pick a look for this screen only. */
+function LookPicker({ f }: { f: FrameDef }) {
+  const own = useLab((s) => s.frameLook[`${s.projectKey}:${f.id}`] ?? null);
+  const canvas = useLab((s) => (s.phoneOn ? s.phoneLook : "own"));
+  const name = { safari: "Phone · Safari", home: "Phone · Home Screen", own: `Own size ${f.viewport.w}×${f.viewport.h}` };
+  const items: [string, string][] = [["follow", `Follow the canvas (${name[canvas]})`], ["safari", name.safari], ["home", name.home], ["own", name.own]];
+  const cur = own ?? "follow";
+  return (
+    <Dropdown>
+      <Button isIconOnly size="sm" variant="ghost" aria-label="Phone view of this screen" className={`nodrag size-6 min-w-6 shrink-0 ${own ? "text-accent" : "hidden group-hover/frame:flex"}`}>
+        <Smartphone size={12} />
+      </Button>
+      <Dropdown.Popover placement="bottom end" className="min-w-60">
+        <Dropdown.Menu aria-label="Phone view of this screen" onAction={(k) => useLab.getState().setFrameLook(f.id, k === "follow" ? null : (String(k) as FrameLook))}>
+          <Dropdown.Section>
+            <Header className="px-2 pb-1 text-[11px] text-muted">This screen</Header>
+            {items.map(([id, label]) => <Dropdown.Item key={id} id={id} textValue={label}><Label className={id === cur ? "font-semibold" : ""}>{id === cur ? "✓ " : ""}{label}</Label></Dropdown.Item>)}
           </Dropdown.Section>
         </Dropdown.Menu>
       </Dropdown.Popover>

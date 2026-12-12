@@ -1,7 +1,8 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import { Background, BackgroundVariant, MarkerType, MiniMap, ReactFlow, useNodesInitialized, useNodesState, useOnViewportChange, useReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import { setCameraMoving } from "../frameBus";
-import { useLab } from "../store";
+import { lookOf, useLab } from "../store";
+import { DEVICE, bodySize } from "../devices";
 import { frameForRoute } from "../session";
 import type { FrameDef } from "../types";
 import { FrameNode, type FrameNodeT } from "./FrameNode";
@@ -44,7 +45,8 @@ function settle(nodes: AnyNode[]): AnyNode[] {
   const frames = nodes.filter((n): n is FrameNodeT => n.type === "frame").sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
   const at = new Map<string, { x: number; y: number }>();
   for (const n of frames) {
-    const vp = n.data.frame.viewport;
+    // A frame shown in the phone (PLAN #139) takes the phone's room.
+    const vp = lookOf(useLab.getState(), n.data.frame) ? bodySize(DEVICE) : n.data.frame.viewport;
     const b = { x: n.position.x, y: n.position.y - HEAD, w: vp.w, h: vp.h + HEAD };
     for (let hit = true; hit;) {
       hit = false;

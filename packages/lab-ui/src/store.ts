@@ -4,6 +4,7 @@ import type { AgentPick, AgentsState, Anchor, AppState, CanvasMode, DataState, D
 import { postToFrame, queueCall } from "./session";
 import { toast } from "@heroui/react";
 import type { NavMsg, RectMsg } from "@uilab/bridge/protocol";
+import type { FrameLook, PhoneLook } from "./devices";
 
 export type QueueFilter = "open" | "done" | "all";
 
@@ -127,6 +128,13 @@ interface LabState {
   /** Flow edge that just fired in Play mode. */
   flowFlash: string | null;
   showFlows: boolean;
+  /** Phone view (PLAN #139): the canvas switch, the look it uses, and frames that chose their own. */
+  phoneOn: boolean;
+  phoneLook: PhoneLook;
+  /** `${projectKey}:${frameId}` → the frame's own choice. */
+  frameLook: Record<string, FrameLook>;
+  setPhone(on: boolean, look?: PhoneLook): void;
+  setFrameLook(frameId: string, look: FrameLook | null): void;
   queueOpen: boolean;
   hoverFrameId: string | null;
   setHoverFrame(id: string | null): void;
@@ -371,6 +379,16 @@ export const useLab = create<LabState>()(
       canvasHover: null,
       flowFlash: null,
       showFlows: false,
+      phoneOn: false,
+      phoneLook: "safari",
+      frameLook: {},
+      setPhone: (phoneOn, look) => set((s) => ({ phoneOn, phoneLook: look ?? s.phoneLook })),
+      setFrameLook: (frameId, look) => set((s) => {
+        const frameLook = { ...s.frameLook };
+        const k = `${s.projectKey}:${frameId}`;
+        if (look) frameLook[k] = look; else delete frameLook[k];
+        return { frameLook };
+      }),
       queueOpen: false,
       hoverFrameId: null,
       setHoverFrame: (hoverFrameId) => { if (get().hoverFrameId !== hoverFrameId) set({ hoverFrameId }); },
@@ -420,7 +438,7 @@ export const useLab = create<LabState>()(
       version: 1,
       migrate: (old: any, v) => (v < 1 ? { ...old, showFlows: false } : old),
       // The queue lives on the lab server (.uilab/queue.json); only UI preferences persist here.
-      partialize: (s) => ({ projectKey: s.projectKey, filter: s.filter, showFlows: s.showFlows, queueOpen: s.queueOpen, pick: s.pick, editScope: s.editScope }),
+      partialize: (s) => ({ projectKey: s.projectKey, filter: s.filter, showFlows: s.showFlows, phoneOn: s.phoneOn, phoneLook: s.phoneLook, frameLook: s.frameLook, queueOpen: s.queueOpen, pick: s.pick, editScope: s.editScope }),
     },
   ),
 );
@@ -456,3 +474,11 @@ export function getFrame(id: string): FrameDef {
   );
 }
 
+
+/** A frame's phone look (PLAN #139): its own choice, else the canvas switch. Pages only: component sheets keep their size. */
+export function lookOf(s: Pick<LabState, "phoneOn" | "phoneLook" | "frameLook" | "projectKey">, f: FrameDef): PhoneLook | null {
+  if (f.kind !== "page" || f.origin === "authored") return null;
+  const own = s.frameLook[`${s.projectKey}:${f.id}`];
+  const look = own ?? (s.phoneOn ? s.phoneLook : "own");
+  return look === "own" ? null : look;
+}
