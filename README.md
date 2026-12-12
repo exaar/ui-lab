@@ -59,6 +59,8 @@ elsewhere; nothing else moves.
 - **Draw** `D`: draw arrows, boxes and notes over a screen for the agent ("move this there").
 - **Flow** `F`: arrows between screens; a click in Play that opens another screen then moves the camera to it.
   Off by default.
+- **Phone view** (phone icon in the top bar): every screen inside an iPhone, as opened in Safari or from the Home Screen
+  (the arrow next to it picks which); a screen's own phone icon overrides it for that screen. Off by default.
 - `Q` opens the queue.
 
 **Asking for a change.** In Comment/Edit mode click an element, type what you want and press **Send** (runs now) or

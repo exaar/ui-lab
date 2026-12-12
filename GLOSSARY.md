@@ -26,6 +26,8 @@
 
 **Mode** — what the mouse does on the canvas: Navigate (move around), Comment/Edit (select, comment, edit, draw), Play (use the app).
 
+**Phone view** — screens shown inside a drawn phone at the phone's screen size, opened either in Safari (status bar and address bar take part of the screen) or from the Home Screen (full screen, with the phone's safe areas). One switch for the canvas; any screen can choose its own.
+
 **Frozen frame** — a screen off the visible part of the canvas, shown as its last screenshot instead of the live app; it comes back alive, at the same place, when it is in view again.
 
 **Agent session** — one running agent that handles queue items one after another and remembers the earlier ones; it ends after a quiet spell, and the next task starts a new session.

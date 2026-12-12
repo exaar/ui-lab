@@ -30,7 +30,10 @@ export type ToFrame =
   /** Clicks that open this page frame's state (pages.json "steps"), sent once after "ready". Restores kept state after. */
   | { uilab: 1; type: "steps"; steps: string[] }
   /** The project was rebuilt (no HMR): reload and bring back the state the user had open (PLAN #73). */
-  | { uilab: 1; type: "reload" };
+  | { uilab: 1; type: "reload" }
+  /** Phone view (PLAN #139): the safe areas a full-screen web app gets on the phone, or null (a browser tab).
+   *  Applied only when the page asks for them (viewport-fit=cover), as on the phone. Answer: "device". */
+  | { uilab: 1; type: "device"; insets: { top: number; right: number; bottom: number; left: number } | null };
 
 /** What the inspector shows for an element (bridge infoOf). */
 export interface ElementInfo {
@@ -61,6 +64,8 @@ export type FromFrame =
   /** `boot`: the app rewrote its own URL while loading (no click): another name of this page, not a navigation. */
   | { uilab: 1; type: "navigate"; frameId: string; to: string; src: string | null; label?: string; boot?: boolean }
   | { uilab: 1; type: "ready"; frameId: string; url?: string }
+  /** Answer to "device": whether the page lays itself out under the status bar (viewport-fit=cover). */
+  | { uilab: 1; type: "device"; frameId: string; cover: boolean }
   /** Uncaught error in the frame's app (or a frame sheet state that failed to render). */
   | { uilab: 1; type: "error"; frameId: string; message: string }
   /** Key of the tab selected when a page frame booted: the name the app uses for this page. */

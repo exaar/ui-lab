@@ -1,13 +1,14 @@
 import { Button, Chip, Dropdown, Kbd, Label, Spinner, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
 import { useReactFlow, useStore } from "@xyflow/react";
 import { toast } from "@heroui/react";
-import { Bot, Check, ChevronDown, Database, FlaskConical, ScanSearch, Hand, Maximize, MousePointer2, Minus, PenLine, Play, Plus, Undo2, Workflow } from "lucide-react";
+import { Bot, Check, ChevronDown, Database, FlaskConical, ScanSearch, Hand, Maximize, MousePointer2, Minus, PenLine, Play, Plus, Smartphone, Undo2, Workflow } from "lucide-react";
 import type { CanvasMode } from "../types";
 import { pickNow, useLab } from "../store";
 import { itemsShape } from "../frameIndex";
 import { api } from "../session";
 import { ShipButton } from "./ShipButton";
 import { AppStatus } from "./AppStatus";
+import { DEVICE } from "../devices";
 
 async function rescan() {
   try {
@@ -144,6 +145,8 @@ export function TopBar() {
         <Tooltip.Content className="flex items-center gap-2">Flow mode: arrows between screens; in Play a tap that opens another screen moves the canvas there <Kbd>F</Kbd></Tooltip.Content>
       </Tooltip>
 
+      <PhoneSwitch />
+
       <div className="flex items-center">
         <Button isIconOnly size="sm" variant="ghost" aria-label="Zoom out" onPress={() => rf.zoomOut({ duration: 200 })}><Minus size={14} /></Button>
         <ZoomLabel />
@@ -184,4 +187,40 @@ export function TopBar() {
 function ZoomLabel() {
   const pct = useStore((s) => Math.round(s.transform[2] * 100));
   return <span className="w-11 text-center font-mono text-xs text-muted">{pct}%</span>;
+}
+
+/** Phone view for every screen (PLAN #139): on/off, and how the page is opened on the phone. A frame can override it. */
+function PhoneSwitch() {
+  const on = useLab((s) => s.phoneOn);
+  const look = useLab((s) => s.phoneLook);
+  const looks = { safari: "Safari", home: "Home Screen" } as const;
+  return (
+    <div className="flex items-center">
+      <Tooltip delay={300}>
+        <ToggleButton size="sm" isIconOnly aria-label="Phone view" isSelected={on} onChange={(v) => useLab.getState().setPhone(v)}>
+          <Smartphone size={14} />
+        </ToggleButton>
+        <Tooltip.Content>Phone view: every screen inside an {DEVICE.name}, as opened in {looks[look]}</Tooltip.Content>
+      </Tooltip>
+      <Dropdown>
+        <Button isIconOnly size="sm" variant="ghost" aria-label="Phone view look" className="w-5 min-w-5"><ChevronDown size={12} /></Button>
+        <Dropdown.Popover placement="bottom" className="min-w-64">
+          <Dropdown.Menu aria-label="Phone view look" onAction={(k) => useLab.getState().setPhone(true, k as keyof typeof looks)}>
+            <Dropdown.Item id="safari" textValue="Safari">
+              <div className="flex flex-col">
+                <Label className={on && look === "safari" ? "font-semibold" : ""}>{on && look === "safari" ? "✓ " : ""}Safari</Label>
+                <span className="text-[11px] text-muted">Status bar on top, address bar below: a shorter screen</span>
+              </div>
+            </Dropdown.Item>
+            <Dropdown.Item id="home" textValue="Home Screen">
+              <div className="flex flex-col">
+                <Label className={on && look === "home" ? "font-semibold" : ""}>{on && look === "home" ? "✓ " : ""}Home Screen</Label>
+                <span className="text-[11px] text-muted">Added to the Home Screen: full screen, safe areas as on the phone</span>
+              </div>
+            </Dropdown.Item>
+          </Dropdown.Menu>
+        </Dropdown.Popover>
+      </Dropdown>
+    </div>
+  );
 }
