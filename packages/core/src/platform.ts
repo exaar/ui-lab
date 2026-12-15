@@ -1,6 +1,7 @@
 // The few things that differ between Windows and macOS/Linux: process trees, shell commands, finding and starting
 // CLIs (npm shims are .cmd files on Windows), opening a URL.
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { exec, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 
@@ -31,10 +32,30 @@ export function findCommand(name: string): string | undefined {
   }
 }
 
-export function killTree(pid: number | undefined) {
-  if (!pid) return;
-  if (WIN) { spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }); return; }
+/** Stop a process tree. Resolves once Windows' taskkill is done; await it before reusing the tree's ports. */
+export function killTree(pid: number | undefined): Promise<void> {
+  if (!pid) return Promise.resolve();
+  if (WIN) return new Promise((res) => {
+    const k = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true });
+    k.on("error", () => res()); k.on("close", () => res());
+  });
   try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }
+  return Promise.resolve();
+}
+
+/** Wait until nothing listens on host:port (a server we stopped let go of it); false if it is still taken after `ms`. */
+export async function portFree(port: number, host = "127.0.0.1", ms = 20_000): Promise<boolean> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const taken = await new Promise<boolean>((res) => {
+      const s = net.connect({ port, host });
+      s.once("connect", () => { s.destroy(); res(true); });
+      s.once("error", () => res(false));
+    });
+    if (!taken) return true;
+    if (Date.now() > until) return false;
+    await new Promise((r) => setTimeout(r, 300));
+  }
 }
 
 /** Run a command line in the platform shell; never rejects. */

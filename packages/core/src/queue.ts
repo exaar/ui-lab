@@ -699,6 +699,7 @@ The user leaves comments on elements of the running UI in UI Lab (or on the whol
 Rules
 - Edit only files matching: ${cfg.allow.join(", ")} (relative to the cwd). Anything else gets the whole task reverted.
 - Never install dependencies, build, deploy, start/stop servers, or run git commands that change state (commit, checkout, reset, stash, revert, add). The lab makes one commit per task for you.
+- The lab runs the project's app. If it is down (frames show ECONNREFUSED, or GET ${o.labUrl()}/api/app says "failed"), POST ${o.labUrl()}/api/app/restart and poll GET ${o.labUrl()}/api/app until "running", then go on; never start it yourself.
 - The frames run on fixture data (.uilab/fixtures, see ${DOCS}/data.md). Never call the real backend${live ? ` (${live})` : ""}: it may control real things.
 - Ask only when the answer changes what you build and neither the code nor the screen can tell you (a decision only the
   user can make): then ask BEFORE editing, finish with status "question" and no changes. Otherwise do the obvious thing

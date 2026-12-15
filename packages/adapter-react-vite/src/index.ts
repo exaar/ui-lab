@@ -3,7 +3,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { parse } from "@babel/parser";
-import { appDir, type AuthoredFrameDef, type FrameworkAdapter, type PageDef, type ProjectInfo, type RunningProject } from "../../core/src/adapter.ts";
+import { appDir, type AppState, type AuthoredFrameDef, type FrameworkAdapter, type PageDef, type ProjectInfo, type RunningProject } from "../../core/src/adapter.ts";
 import { uilabPlugins } from "./plugin.ts";
 import { uilabBridge } from "../../bridge/src/bridge.ts";
 
@@ -55,9 +55,25 @@ export const reactVite: FrameworkAdapter = {
     await server.listen();
     holdFullReloads(server, () => opts.onReload?.("change"));
     const url = (server.resolvedUrls?.local?.[0] ?? `http://localhost:${server.config.server.port}/`).replace(/\/$/, "");
+    // Vite runs inside the lab process; Restart re-creates it (config, plugins, dependency cache) on the same port.
+    let app: AppState = { state: "running", message: "The project's own Vite, run inside the lab; it hot-reloads by itself. Restart it after a config change or if the frames stop loading." };
+    const set = (a: Partial<AppState>) => { app = { ...app, ...a }; opts.onApp?.(); };
+    let job: Promise<void> | null = null;
     return {
       url,
       frameUrl: (f, state) => `/__uilab/frame.html?file=${encodeURIComponent(f.file)}${state ? `&state=${encodeURIComponent(state)}` : ""}`,
+      app: () => app,
+      restart: () => (job ??= (async () => {
+        const before = app.message;
+        set({ state: "starting", message: "Restarting Vite…" });
+        try {
+          await server.restart();
+          holdFullReloads(server, () => opts.onReload?.("change"));
+          set({ state: "running", message: before });
+          opts.onReload?.("boot");
+        } catch (e) { set({ state: "failed", message: `Vite didn't restart: ${(e as Error).message}` }); }
+        finally { job = null; }
+      })()),
       stop: () => server.close(),
     };
   },

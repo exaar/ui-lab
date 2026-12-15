@@ -153,7 +153,8 @@ Detected when `package.json` depends on `next` and the project has a `next.confi
 Checked before react-vite (a Next repo may carry vite for vitest). Webpack dev only, no Turbopack.
 
 - **Dev server.** The project's own `next dev` runs as a child on `port + 1` (or `dev.upstreamPort`), output in
-  `.uilab/next-dev.log`. `next.config.*` is never edited: `src/preload.cjs` is passed via `NODE_OPTIONS --require`
+  `.uilab/next-dev.log`. Its state (`starting/running/failed`) and a Restart are in the top bar's app status; a
+  start waits until the port is free (a stopped `next dev` may still hold it). `next.config.*` is never edited: `src/preload.cjs` is passed via `NODE_OPTIONS --require`
   and wraps Next's internal `loadConfig()` to prepend the stamping loader (`src/loader.cjs`, the same
   `stampJsx` as react-vite) to the webpack rules, and to switch the dev badge off.
 - **Front door.** `core/src/proxy.ts` (shared with the web adapter) listens on `port`: the core middleware (frame data) first, then the dev server.

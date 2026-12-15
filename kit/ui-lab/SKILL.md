@@ -25,8 +25,9 @@ its agent (docs/editor.md).
   the user reviews what the first commit would hold and presses it — never init or commit for them unasked. Uncommitted
   changes in the files the agent may edit block the queue until they're committed or stashed — tell the user, never stash
   or commit for them unasked.
-- A project the lab runs itself (not React+Vite/Next) shows its state in the top bar's app status (`GET /api/app`). Its
-  dependencies install only when the user presses Install there.
+- The top bar's app status shows the project's app the lab runs (`GET /api/app`) with Restart app; Project menu →
+  Restart lab restarts everything. A lab task that finds the app down restarts it itself (`POST /api/app/restart`).
+  Dependencies install only when the user presses Install there.
 
 ## First time on a project: Start
 

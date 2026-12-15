@@ -12,8 +12,8 @@ const COLOR: Record<AppState["state"], "success" | "warning" | "danger" | "defau
   unconfigured: "default", installing: "warning", building: "warning", starting: "warning", running: "success", failed: "danger",
 };
 
-/** Top bar: the project's own process when the lab runs it itself (any web project, PLAN #65, #70, #72). Install runs only
- *  on the user's press. */
+/** Top bar: the project's own app the lab runs (any web project, PLAN #65, #70, #72; Next's next dev; Vite in-process, #140):
+ *  its state, log and a Restart that needs no agent. Install runs only on the user's press. */
 export function AppStatus() {
   const app = useLab((s) => s.app);
   const session = useLab((s) => s.session);
@@ -55,7 +55,7 @@ export function AppStatus() {
             )}
             {app.state !== "unconfigured" && (
               <Button size="sm" variant="secondary" isPending={busy === "restart"} isDisabled={working} onPress={() => void act("restart")}>
-                <RotateCw size={13} /> Restart
+                <RotateCw size={13} /> Restart app
               </Button>
             )}
           </div>
