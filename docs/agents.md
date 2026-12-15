@@ -141,8 +141,9 @@ CLI: `uilab open <path> --group <id>`. MCP: `open_project {path, group}` (id or 
 | `GET /api/agents` | agents found `{ list: [{id, name, ok, version, error, models}], preferred }` |
 | `POST /api/project/{setup,rescan} {agent?, model?}` · `POST /api/ship/setup` | project tasks |
 | `POST /api/shutdown` | stop the lab (the MCP server switching projects) |
-| `GET /api/app` | the project's own process when the lab runs it (any web project): `{state, message, log, install, build, start}`; `null` for HMR adapters |
-| `POST /api/app/restart` · `POST /api/app/install` | start it again · run `dev.install` (the lab UI only offers Install on the user's press; agents never call it) |
+| `GET /api/app` | the project's own app the lab runs (any web project, Next's `next dev`, Vite): `{state, message, log, install, build, start}` |
+| `POST /api/app/restart` · `POST /api/app/install` | start it again (the top bar's app status → Restart app; the lab's agent calls it when the app is down) · run `dev.install` (the lab UI only offers Install on the user's press; agents never call it) |
+| `POST /api/restart` | restart the whole lab on the same ports, the project's dev server included (Project menu → Restart lab) |
 | `POST /api/queue/edits` | visual editor «Apply»: `{edits: EditSpec[], agent?, model?}` → one item (docs/editor.md) |
 | `GET /api/tokens` | the project's design tokens for the editor (Tailwind 4 theme; docs/editor.md) |
 | `GET /api/project/git` · `POST /api/project/git` | «Init git»: what the first commit would hold `{repo, files, bytes, top, secrets, big}` · do it (the user's press only) |

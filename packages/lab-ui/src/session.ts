@@ -90,7 +90,8 @@ export const api = {
   shipSetup: (pick: AgentPick) => post("/api/ship/setup", pick) as Promise<{ item: string; n: number }>,
   /** Project tasks: first set-up of a project (PLAN #63) or a rescan of its map (#57). */
   projectTask: (kind: "start" | "setup" | "rescan", pick: AgentPick) => post(`/api/project/${kind}`, pick) as Promise<{ item: string; n: number }>,
-  /** The project's own process (any web project): Install runs its install command, only on the user's press. */
+  /** The project's own app (dev server or build+server): Install runs its install command, only on the user's press;
+   *  Restart stops and starts it again, without an agent. */
   appInstall: () => post("/api/app/install", {}) as Promise<AppState | null>,
   appRestart: () => post("/api/app/restart", {}) as Promise<AppState | null>,
   /** «Init git» (PLAN #68): what the first commit would hold, then the init itself. */
@@ -99,6 +100,20 @@ export const api = {
 };
 
 /** An element without a source stamp (any web project): its id is "dom:<css selector>". */
+/** Restart the whole lab (server, the project's dev server, the bridge) without an agent: the project and the queue stay
+ *  as they are. Resolves when the new lab answers, then reloads this tab. */
+export async function restartLab(): Promise<void> {
+  const before = (await (await fetch("/api/version")).json()).pid;
+  // A lab from before /api/restart existed can't restart itself: the agent's open_project does it.
+  if (!(await fetch("/api/restart", { method: "POST" })).ok) throw new Error("This lab is too old to restart itself: ask your agent to open the project in UI Lab again.");
+  for (let k = 0; k < 240; k++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const v = await fetch("/api/version").then((r) => r.json()).catch(() => null);
+    if (v?.pid && v.pid !== before) { location.reload(); return; }
+  }
+  throw new Error("the new lab didn't come up; see uilab-<port>.log in the temp folder");
+}
+
 export const isDomSrc = (id: string) => id.startsWith("dom:");
 
 export const sameRoute = (a: string, b: string) => norm(a) === norm(b);

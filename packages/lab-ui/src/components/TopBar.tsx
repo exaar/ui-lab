@@ -1,11 +1,11 @@
 import { Button, Chip, Dropdown, Kbd, Label, Spinner, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
 import { useReactFlow, useStore } from "@xyflow/react";
 import { toast } from "@heroui/react";
-import { Bot, Check, ChevronDown, Database, FlaskConical, ScanSearch, Hand, Maximize, MousePointer2, Minus, PenLine, Play, Plus, Smartphone, Undo2, Workflow } from "lucide-react";
+import { Bot, Check, ChevronDown, Database, FlaskConical, RefreshCw, ScanSearch, Hand, Maximize, MousePointer2, Minus, PenLine, Play, Plus, Smartphone, Undo2, Workflow } from "lucide-react";
 import type { CanvasMode } from "../types";
 import { pickNow, useLab } from "../store";
 import { itemsShape } from "../frameIndex";
-import { api } from "../session";
+import { api, restartLab } from "../session";
 import { ShipButton } from "./ShipButton";
 import { AppStatus } from "./AppStatus";
 import { DEVICE } from "../devices";
@@ -23,6 +23,11 @@ async function rerecord() {
     await api.record(12);
     toast("Recording from the live backend", { description: "Frames reload and every GET they make is saved to .uilab/fixtures/recorded (12 s). Writes still never leave the lab." });
   } catch (e) { toast.danger("Can't record", { description: String((e as Error).message ?? e) }); }
+}
+
+async function relaunch() {
+  toast("Restarting the lab…", { description: "The project's dev server starts again too; this tab reloads when it's back.", timeout: 4000 });
+  try { await restartLab(); } catch (e) { toast.danger("Restart failed", { description: String((e as Error).message ?? e) }); }
 }
 
 export async function applyAll() {
@@ -65,7 +70,7 @@ export function TopBar() {
           <ChevronDown size={13} className="text-muted" />
         </Button>
         <Dropdown.Popover placement="bottom start">
-          <Dropdown.Menu aria-label="Project" onAction={(k) => { if (k === "clear") useLab.getState().clearQueue(); if (k === "rescan") void rescan(); if (k === "record") void rerecord(); }}>
+          <Dropdown.Menu aria-label="Project" onAction={(k) => { if (k === "clear") useLab.getState().clearQueue(); if (k === "rescan") void rescan(); if (k === "record") void rerecord(); if (k === "restart") void relaunch(); }}>
             <Dropdown.Item id="root" textValue="root" isDisabled><Label className="font-mono text-xs">{session?.project.root}</Label></Dropdown.Item>
             <Dropdown.Item id="rescan" textValue="Rescan project">
               <ScanSearch size={13} />
@@ -84,6 +89,13 @@ export function TopBar() {
                   {!data?.live ? "No data.live in .uilab/project.json" : data.variants.find((v) => v.id === "recorded")?.recordedAt
                     ? `Last: ${new Date(data.variants.find((v) => v.id === "recorded")!.recordedAt!).toLocaleString()}` : "Nothing recorded yet"}
                 </span>
+              </div>
+            </Dropdown.Item>
+            <Dropdown.Item id="restart" textValue="Restart lab">
+              <RefreshCw size={13} />
+              <div className="flex flex-col">
+                <Label>Restart lab</Label>
+                <span className="text-[11px] text-muted">The lab and the project's dev server start again; the queue stays</span>
               </div>
             </Dropdown.Item>
             <Dropdown.Item id="clear" textValue="Clear queue"><Label>Clear queue</Label></Dropdown.Item>

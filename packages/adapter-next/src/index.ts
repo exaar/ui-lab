@@ -5,10 +5,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execSync, type ChildProcess } from "node:child_process";
-import { killTree, spawnTree } from "../../core/src/platform.ts";
+import { killTree, portFree, spawnTree } from "../../core/src/platform.ts";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { appDir, type AuthoredFrameDef, type FrameworkAdapter, type PageDef, type ProjectInfo, type RunningProject } from "../../core/src/adapter.ts";
+import { appDir, type AppState, type AuthoredFrameDef, type FrameworkAdapter, type PageDef, type ProjectInfo, type RunningProject } from "../../core/src/adapter.ts";
 import { uilabBridge } from "../../bridge/src/bridge.ts";
 import { startProxy } from "../../core/src/proxy.ts";
 
@@ -48,7 +48,6 @@ export const nextjs: FrameworkAdapter = {
 
     const req = createRequire(path.join(appDir(project), "package.json"));
     const nextBin = req.resolve("next/dist/bin/next");
-    const logFile = fs.createWriteStream(path.join(project.uilabDir, "next-dev.log"));
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       ...dev.env,
@@ -60,29 +59,71 @@ export const nextjs: FrameworkAdapter = {
     };
     delete env.TURBOPACK;
     delete env.NODE_ENV;
-    const child: ChildProcess = spawnTree(process.execPath, [nextBin, "dev", "-p", String(upstreamPort), "-H", "127.0.0.1"], { cwd: appDir(project), env, stdio: ["ignore", "pipe", "pipe"] });
-    let exited: number | null = null;
-    child.on("exit", (c) => { exited = c ?? 0; log(`next dev exited (${exited}); log: .uilab/next-dev.log`); });
-    const onOut = (b: Buffer) => {
-      logFile.write(b);
-      for (const line of b.toString().split(/\r?\n/)) if (/ready|error|failed|⨯/i.test(line)) log(`next: ${line.trim()}`);
-    };
-    child.stdout?.on("data", onOut);
-    child.stderr?.on("data", onOut);
 
-    await waitFor(`http://127.0.0.1:${upstreamPort}/__nextjs_original-stack-frame`, () => exited !== null, 180_000);
+    // The app's state for the lab's top bar: a `next dev` that died (a crash, a port still taken) shows as failed with
+    // a Restart, instead of frames silently failing with ECONNREFUSED.
+    const startCmd = `next dev -p ${upstreamPort}`;
+    let app: AppState = { state: "starting", start: startCmd };
+    let tail = "";
+    const set = (a: Partial<AppState>) => { app = { ...app, ...a }; opts.onApp?.(); };
+    let child: ChildProcess | undefined;
+    let stopping = false;
+
+    const boot = async () => {
+      set({ state: "starting", message: "Starting the project's next dev…" });
+      // A next dev we (or a lab before us) just stopped may still hold the port: starting now would hit EADDRINUSE while
+      // the old one still answers the readiness check, and then die (a lab restart left no dev server at all).
+      if (!(await portFree(upstreamPort))) {
+        const msg = `Port ${upstreamPort} is still taken by another process: stop it, then Restart.`;
+        set({ state: "failed", message: msg });
+        throw new Error(msg);
+      }
+      const logFile = fs.createWriteStream(path.join(project.uilabDir, "next-dev.log"));
+      const c = spawnTree(process.execPath, [nextBin, "dev", "-p", String(upstreamPort), "-H", "127.0.0.1"], { cwd: appDir(project), env, stdio: ["ignore", "pipe", "pipe"] });
+      child = c;
+      let exited: number | null = null;
+      c.on("exit", (code) => {
+        exited = code ?? 0;
+        logFile.end();
+        log(`next dev exited (${exited}); log: .uilab/next-dev.log`);
+        if (child === c && !stopping) set({ state: "failed", message: `The project's next dev stopped (exit ${exited}). Restart it; the log is in .uilab/next-dev.log.` });
+      });
+      const onOut = (b: Buffer) => {
+        logFile.write(b);
+        tail = (tail + b.toString()).slice(-6000);
+        for (const line of b.toString().split(/\r?\n/)) if (/ready|error|failed|⨯/i.test(line)) log(`next: ${line.trim()}`);
+      };
+      c.stdout?.on("data", onOut);
+      c.stderr?.on("data", onOut);
+      try { await waitFor(`http://127.0.0.1:${upstreamPort}/__nextjs_original-stack-frame`, () => exited !== null, 180_000); }
+      catch (e) { set({ state: "failed", message: (e as Error).message }); throw e; }
+      set({ state: "running", message: "The project's own next dev, run by the lab; it hot-reloads by itself. Restart it if the frames stop loading." });
+    };
+    const stopChild = async () => {
+      const c = child;
+      child = undefined;
+      if (c?.pid && c.exitCode === null) await killTree(c.pid);
+    };
+
+    await boot();
 
     const proxy = await startProxy({ port, host: opts.host ?? "localhost", upstream: () => ({ port: upstreamPort }), cookie, blank: dev.blank, bridgeCode: uilabBridge.toString(),
       middleware: opts.middleware, root: project.root, log, inject: "async", name: "next adapter" });
+    let job: Promise<void> | null = null;
     return {
       url: proxy.url,
       // Authored .frame.tsx sheets need a route host inside the project; not supported on Next yet (docs).
       frameUrl: () => "/__uilab/frames-unsupported",
+      app: () => ({ ...app, log: tail }),
+      restart: () => (job ??= (async () => {
+        try { await stopChild(); await boot(); opts.onReload?.("boot"); }
+        catch (e) { log(`next dev restart: ${(e as Error).message}`); }
+        finally { job = null; }
+      })()),
       stop: async () => {
+        stopping = true;
         await proxy.close();
-        if (exited === null && child.pid) {
-          killTree(child.pid);
-        }
+        await stopChild();
       },
     };
   },
